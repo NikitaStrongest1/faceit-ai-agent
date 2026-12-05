@@ -11,34 +11,127 @@ from services.faceit_api import (
 from services.database import get_connection, save_player
 
 
+# Показывать дополнительные поля FACEIT API
+PRINT_EXTRA_STATS = True
+
+
 def to_int(value):
     try:
-        return int(float(value))
+        if value is None:
+            return None
+
+        return int(float(str(value).replace(",", ".")))
+
     except (ValueError, TypeError):
         return None
 
 
 def to_float(value):
     try:
+        if value is None:
+            return None
+
+        value = str(value).replace(",", ".").replace("%", "").strip()
+
         return float(value)
+
     except (ValueError, TypeError):
         return None
 
 
+def normalize_stat_name(name):
+    return "".join(
+        char.lower()
+        for char in str(name)
+        if char.isalnum()
+    )
+
+
+def get_stat(stats, *names):
+
+    if not isinstance(stats, dict):
+        return None
+
+    normalized_stats = {
+        normalize_stat_name(key): value
+        for key, value in stats.items()
+    }
+
+    for name in names:
+
+        value = normalized_stats.get(
+            normalize_stat_name(name)
+        )
+
+        if value is not None and str(value).strip() not in ("", "-"):
+            return value
+
+    return None
+
+
+def print_extra_stats(stats):
+
+    keywords = (
+        "entry",
+        "duel",
+        "opening",
+        "clutch",
+        "1v1",
+        "utility",
+        "grenade",
+        "flash",
+        "blind",
+        "smoke",
+        "molotov",
+        "he",
+        "trade"
+    )
+
+    print("\n===== AVAILABLE EXTRA FACEIT STATS =====")
+
+    found = False
+
+    for key, value in stats.items():
+
+        if any(word in normalize_stat_name(key) for word in keywords):
+
+            print(f"{key}: {value}")
+            found = True
+
+    if not found:
+        print("Дополнительные показатели в этом матче не найдены.")
+
+    print("========================================\n")
+
+
 def convert_timestamp(value):
+
     if value is None:
         return None
 
     try:
+
         if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(value, tz=timezone.utc)
+            return datetime.fromtimestamp(
+                value,
+                tz=timezone.utc
+            )
 
         if isinstance(value, str):
+
             try:
                 timestamp = float(value)
-                return datetime.fromtimestamp(timestamp, tz=timezone.utc)
+
+                return datetime.fromtimestamp(
+                    timestamp,
+                    tz=timezone.utc
+                )
+
             except ValueError:
-                return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+                return datetime.fromisoformat(
+                    value.replace("Z", "+00:00")
+                )
 
     except (ValueError, TypeError, OverflowError):
         return None
@@ -70,7 +163,10 @@ def import_matches(nickname):
 
     print("\nПолучаем историю матчей...")
 
-    matches_data = get_player_matches(player_id, limit=20)
+    matches_data = get_player_matches(
+        player_id,
+        limit=20
+    )
 
     if not matches_data:
         print("История матчей не найдена!")
@@ -82,6 +178,7 @@ def import_matches(nickname):
 
     imported = 0
     skipped = 0
+    extra_stats_printed = False
 
     with get_connection() as connection:
 
@@ -135,28 +232,44 @@ def import_matches(nickname):
 
             factions = details.get("teams", {})
 
-            faction1_id = factions.get("faction1", {}).get("faction_id")
-            faction2_id = factions.get("faction2", {}).get("faction_id")
+            faction1_id = factions.get(
+                "faction1", {}
+            ).get("faction_id")
 
-            team1_score = to_int(faction_scores.get("faction1"))
-            team2_score = to_int(faction_scores.get("faction2"))
+            faction2_id = factions.get(
+                "faction2", {}
+            ).get("faction_id")
+
+            team1_score = to_int(
+                faction_scores.get("faction1")
+            )
+
+            team2_score = to_int(
+                faction_scores.get("faction2")
+            )
 
             winner = None
             player_stats = None
             player_team_number = None
 
-            # Обрабатываем ОБЕ команды
+            # Обрабатываем обе команды
             for team_index, team in enumerate(teams, start=1):
 
                 team_id = team.get("team_id")
 
-                if team_id == faction1_id and winning_faction == "faction1":
+                if (
+                    team_id == faction1_id
+                    and winning_faction == "faction1"
+                ):
                     winner = str(team_index)
 
-                elif team_id == faction2_id and winning_faction == "faction2":
+                elif (
+                    team_id == faction2_id
+                    and winning_faction == "faction2"
+                ):
                     winner = str(team_index)
 
-                # Ищем игрока, но не прерываем цикл
+                # Ищем игрока
                 for current_player in team.get("players", []):
 
                     if current_player.get("player_id") == player_id:
@@ -172,7 +285,13 @@ def import_matches(nickname):
                 skipped += 1
                 continue
 
-            # Статистика игрока
+            # Выводим реальные дополнительные поля API один раз
+            if PRINT_EXTRA_STATS and not extra_stats_printed:
+
+                print_extra_stats(player_stats)
+                extra_stats_printed = True
+
+            # Основная статистика
             kills = to_int(player_stats.get("Kills"))
             deaths = to_int(player_stats.get("Deaths"))
             assists = to_int(player_stats.get("Assists"))
@@ -184,10 +303,102 @@ def import_matches(nickname):
             hs_percent = to_float(player_stats.get("Headshots %"))
 
             damage = to_int(player_stats.get("Damage"))
-            trade_kills = to_int(player_stats.get("Trade Kills"))
+            trade_kills = to_int(
+                player_stats.get("Trade Kills")
+            )
 
             finished_at = convert_timestamp(
                 details.get("finished_at")
+            )
+
+            # DUEL STATISTICS
+
+            entry_count = to_int(
+                get_stat(
+                    player_stats,
+                    "Entry Count",
+                    "Total Entry Count",
+                    "Entry Attempts"
+                )
+            )
+
+            entry_wins = to_int(
+                get_stat(
+                    player_stats,
+                    "Entry Wins",
+                    "Total Entry Wins",
+                    "Entry Kills"
+                )
+            )
+
+            one_v_one_count = to_int(
+                get_stat(
+                    player_stats,
+                    "1v1 Count",
+                    "Total 1v1 Count",
+                    "1v1s"
+                )
+            )
+
+            one_v_one_wins = to_int(
+                get_stat(
+                    player_stats,
+                    "1v1 Wins",
+                    "Total 1v1 Wins"
+                )
+            )
+
+            # GRENADE STATISTICS
+
+            utility_count = to_int(
+                get_stat(
+                    player_stats,
+                    "Utility Count",
+                    "Total Utility Count",
+                    "Grenades Thrown"
+                )
+            )
+
+            utility_damage = to_float(
+                get_stat(
+                    player_stats,
+                    "Utility Damage",
+                    "Total Utility Damage",
+                    "Grenade Damage"
+                )
+            )
+
+            utility_successes = to_int(
+                get_stat(
+                    player_stats,
+                    "Utility Successes",
+                    "Total Utility Successes"
+                )
+            )
+
+            flash_count = to_int(
+                get_stat(
+                    player_stats,
+                    "Flash Count",
+                    "Total Flash Count",
+                    "Flashes Thrown"
+                )
+            )
+
+            flash_successes = to_int(
+                get_stat(
+                    player_stats,
+                    "Flash Successes",
+                    "Total Flash Successes"
+                )
+            )
+
+            enemies_flashed = to_int(
+                get_stat(
+                    player_stats,
+                    "Enemies Flashed",
+                    "Total Enemies Flashed"
+                )
             )
 
             # Сохраняем матч
@@ -242,11 +453,27 @@ def import_matches(nickname):
                     hs_percent,
                     damage,
                     trade_kills,
-                    player_team_number
+                    player_team_number,
+
+                    entry_count,
+                    entry_wins,
+                    one_v_one_count,
+                    one_v_one_wins,
+
+                    utility_count,
+                    utility_damage,
+                    utility_successes,
+
+                    flash_count,
+                    flash_successes,
+                    enemies_flashed
                 )
                 VALUES (
                     %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s
+                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s, %s
                 )
 
                 ON CONFLICT (player_id, match_id)
@@ -260,7 +487,57 @@ def import_matches(nickname):
                     hs_percent = EXCLUDED.hs_percent,
                     damage = EXCLUDED.damage,
                     trade_kills = EXCLUDED.trade_kills,
-                    player_team_number = EXCLUDED.player_team_number;
+                    player_team_number = EXCLUDED.player_team_number,
+
+                    entry_count = COALESCE(
+                        EXCLUDED.entry_count,
+                        player_match_stats.entry_count
+                    ),
+
+                    entry_wins = COALESCE(
+                        EXCLUDED.entry_wins,
+                        player_match_stats.entry_wins
+                    ),
+
+                    one_v_one_count = COALESCE(
+                        EXCLUDED.one_v_one_count,
+                        player_match_stats.one_v_one_count
+                    ),
+
+                    one_v_one_wins = COALESCE(
+                        EXCLUDED.one_v_one_wins,
+                        player_match_stats.one_v_one_wins
+                    ),
+
+                    utility_count = COALESCE(
+                        EXCLUDED.utility_count,
+                        player_match_stats.utility_count
+                    ),
+
+                    utility_damage = COALESCE(
+                        EXCLUDED.utility_damage,
+                        player_match_stats.utility_damage
+                    ),
+
+                    utility_successes = COALESCE(
+                        EXCLUDED.utility_successes,
+                        player_match_stats.utility_successes
+                    ),
+
+                    flash_count = COALESCE(
+                        EXCLUDED.flash_count,
+                        player_match_stats.flash_count
+                    ),
+
+                    flash_successes = COALESCE(
+                        EXCLUDED.flash_successes,
+                        player_match_stats.flash_successes
+                    ),
+
+                    enemies_flashed = COALESCE(
+                        EXCLUDED.enemies_flashed,
+                        player_match_stats.enemies_flashed
+                    );
                 """,
                 (
                     player_db_id,
@@ -274,7 +551,20 @@ def import_matches(nickname):
                     hs_percent,
                     damage,
                     trade_kills,
-                    player_team_number
+                    player_team_number,
+
+                    entry_count,
+                    entry_wins,
+                    one_v_one_count,
+                    one_v_one_wins,
+
+                    utility_count,
+                    utility_damage,
+                    utility_successes,
+
+                    flash_count,
+                    flash_successes,
+                    enemies_flashed
                 )
             )
 
@@ -284,9 +574,21 @@ def import_matches(nickname):
             print("Карта:", map_name)
             print("Счёт:", team1_score, "-", team2_score)
             print("Победитель:", winner)
+
             print(
                 f"Kills: {kills} | Deaths: {deaths} | "
                 f"ADR: {adr} | K/D: {kd}"
+            )
+
+            print(
+                f"Entry: {entry_wins}/{entry_count} | "
+                f"1v1: {one_v_one_wins}/{one_v_one_count}"
+            )
+
+            print(
+                f"Utility damage: {utility_damage} | "
+                f"Flashes: {flash_count} | "
+                f"Enemies flashed: {enemies_flashed}"
             )
 
     print("\n====================================")

@@ -10,7 +10,9 @@ from services.analytics import (
     get_overall_stats,
     get_map_stats,
     get_win_stats,
-    get_recent_matches
+    get_recent_matches,
+    get_duel_stats,
+    get_grenade_stats
 )
 
 
@@ -100,6 +102,25 @@ def main():
 
     # 8. Последние 10 матчей
     recent_matches = get_recent_matches(player_db_id, 10)
+
+    
+    # 8. Статистика дуэлей
+    duel_stats = get_duel_stats(player_db_id)
+
+    print("\n===== DUEL STATISTICS =====")
+
+    for name, value in duel_stats.items():
+        print(f"{name}: {value}")
+
+
+    # 9. Статистика гранат
+    grenade_stats = get_grenade_stats(player_db_id)
+
+    print("\n===== GRENADE STATISTICS =====")
+
+    for name, value in grenade_stats.items():
+        print(f"{name}: {value}")
+
 
     print("\n===== LAST 10 MATCHES =====")
 

@@ -192,3 +192,162 @@ def get_recent_matches(player_db_id, limit=10):
         )
 
         return result.fetchall()
+
+
+def get_duel_stats(player_db_id):
+
+    with get_connection() as connection:
+
+        result = connection.execute(
+            """
+            SELECT
+                COUNT(entry_count),
+                SUM(entry_count),
+                SUM(entry_wins),
+
+                COUNT(one_v_one_count),
+                SUM(one_v_one_count),
+                SUM(one_v_one_wins)
+
+            FROM player_match_stats
+            WHERE player_id = %s;
+            """,
+            (player_db_id,)
+        ).fetchone()
+
+    (
+        entry_matches,
+        entry_attempts,
+        entry_wins,
+        clutch_matches,
+        clutch_attempts,
+        clutch_wins
+    ) = result
+
+    if entry_matches:
+        entry_attempts = int(entry_attempts or 0)
+        entry_wins = int(entry_wins or 0)
+
+        entry_losses = entry_attempts - entry_wins
+
+        entry_win_rate = round(
+            entry_wins / entry_attempts * 100, 2
+        ) if entry_attempts > 0 else None
+
+    else:
+        entry_attempts = None
+        entry_wins = None
+        entry_losses = None
+        entry_win_rate = None
+
+    if clutch_matches:
+        clutch_attempts = int(clutch_attempts or 0)
+        clutch_wins = int(clutch_wins or 0)
+
+        clutch_losses = clutch_attempts - clutch_wins
+
+        clutch_win_rate = round(
+            clutch_wins / clutch_attempts * 100, 2
+        ) if clutch_attempts > 0 else None
+
+    else:
+        clutch_attempts = None
+        clutch_wins = None
+        clutch_losses = None
+        clutch_win_rate = None
+
+    return {
+        "entry_matches": entry_matches,
+        "entry_attempts": entry_attempts,
+        "entry_wins": entry_wins,
+        "entry_losses": entry_losses,
+        "entry_win_rate": entry_win_rate,
+
+        "clutch_attempts": clutch_attempts,
+        "clutch_wins": clutch_wins,
+        "clutch_losses": clutch_losses,
+        "clutch_win_rate": clutch_win_rate
+    }
+
+def get_grenade_stats(player_db_id):
+
+    with get_connection() as connection:
+
+        result = connection.execute(
+            """
+            SELECT
+                COUNT(utility_count),
+                SUM(utility_count),
+                SUM(utility_damage),
+                SUM(utility_successes),
+
+                COUNT(flash_count),
+                SUM(flash_count),
+                SUM(flash_successes),
+                SUM(enemies_flashed)
+
+            FROM player_match_stats
+            WHERE player_id = %s;
+            """,
+            (player_db_id,)
+        ).fetchone()
+
+    (
+        utility_matches,
+        utility_count,
+        utility_damage,
+        utility_successes,
+
+        flash_matches,
+        flash_count,
+        flash_successes,
+        enemies_flashed
+    ) = result
+
+    if utility_matches:
+        utility_count = int(utility_count or 0)
+        utility_damage = float(utility_damage or 0)
+        utility_successes = int(utility_successes or 0)
+
+        utility_success_rate = round(
+            utility_successes / utility_count * 100, 2
+        ) if utility_count > 0 else None
+
+        avg_utility_damage = round(
+            utility_damage / utility_matches, 2
+        )
+
+    else:
+        utility_count = None
+        utility_damage = None
+        utility_successes = None
+        utility_success_rate = None
+        avg_utility_damage = None
+
+    if flash_matches:
+        flash_count = int(flash_count or 0)
+        flash_successes = int(flash_successes or 0)
+        enemies_flashed = int(enemies_flashed or 0)
+
+        flash_success_rate = round(
+            flash_successes / flash_count * 100, 2
+        ) if flash_count > 0 else None
+
+    else:
+        flash_count = None
+        flash_successes = None
+        enemies_flashed = None
+        flash_success_rate = None
+
+    return {
+        "utility_count": utility_count,
+        "utility_damage": utility_damage,
+        "utility_successes": utility_successes,
+        "utility_success_rate": utility_success_rate,
+        "avg_utility_damage": avg_utility_damage,
+
+        "flash_count": flash_count,
+        "flash_successes": flash_successes,
+        "flash_success_rate": flash_success_rate,
+        "enemies_flashed": enemies_flashed
+    }
