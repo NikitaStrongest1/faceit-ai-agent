@@ -1,0 +1,131 @@
+"""Эндпоинты через TestClient. База и FACEIT подменены, сеть не нужна."""
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as api
+from services import stats_service
+from services.ai_analysis import AIUnavailableError
+from services.faceit_api import FaceitRateLimitError
+from services.faceit_import import PlayerNotFoundError
+from services.stats_service import compute_metrics
+from tests.test_metrics_insights import sums
+
+PROFILE = {"db_id": 1, "nickname": "tester", "skill_level": 10, "elo_history": []}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    calls = {}
+
+    def profile(nickname):
+        if nickname == "ghost":
+            raise stats_service.PlayerNotInDatabaseError(nickname)
+        return dict(PROFILE, nickname=nickname)
+
+    def get_stats(f):
+        calls.setdefault("filters", []).append(f)
+        return {"filter": f.describe(), **compute_metrics(sums())}
+
+    monkeypatch.setattr(stats_service, "get_player_profile", profile)
+    monkeypatch.setattr(stats_service, "get_stats", get_stats)
+    monkeypatch.setattr(stats_service, "get_map_stats", lambda f: [
+        {"map": "de_mirage", "matches": 6, "win_rate": 66.7, "kd": 1.2, "adr": 85},
+        {"map": "de_nuke", "matches": 4, "win_rate": 25.0, "kd": 0.9, "adr": 70},
+    ])
+    monkeypatch.setattr(stats_service, "get_matches", lambda f: [])
+
+    def fake_sync(nickname, **kwargs):
+        if nickname == "ghost":
+            raise PlayerNotFoundError(nickname)
+        return {"player_db_id": 1, "imported": 0}
+
+    monkeypatch.setattr(api, "sync_player", fake_sync)
+    test_client = TestClient(api.app)
+    test_client.calls = calls
+    return test_client
+
+
+def test_stats_filters_are_passed(client):
+    r = client.get("/api/players/tester/stats?from=2026-11-01&to=2026-11-30&last_n=30&map=de_mirage")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["filter"] == {"nickname": "tester", "from": "2026-11-01", "to": "2026-11-30",
+                              "last_n": 30, "map": "de_mirage"}
+    assert body["kd"] == compute_metrics(sums())["kd"]
+
+
+def test_days_preset(client):
+    r = client.get("/api/players/tester/stats?days=7")
+    assert r.status_code == 200
+    assert r.json()["filter"]["from"] is not None
+
+
+def test_bad_period(client):
+    r = client.get("/api/players/tester/stats?from=2026-12-01&to=2026-11-01")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "bad_request"
+
+
+def test_unknown_player_404(client):
+    r = client.get("/api/players/ghost/stats")
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "player_not_found"
+
+
+def test_rate_limit_429(client, monkeypatch):
+    def limited(nickname, **kwargs):
+        raise FaceitRateLimitError("429")
+
+    monkeypatch.setattr(api, "sync_player", limited)
+    r = client.post("/api/players/tester/sync")
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "faceit_rate_limit"
+
+
+def test_compare(client):
+    r = client.get("/api/compare?a=one&b=two&last_n=20")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["a"]["filter"]["nickname"] == "one"
+    assert body["b"]["filter"]["nickname"] == "two"
+    assert any(row["metric"] == "kd" for row in body["comparison"])
+    assert body["common_maps"][0]["map"] == "de_mirage"
+
+
+def test_compare_periods(client):
+    r = client.get("/api/players/tester/compare-periods?a_from=2026-11-01&b_to=2026-10-31")
+    assert r.status_code == 200
+    filters = client.calls["filters"]
+    assert filters[-2].date_from.isoformat() == "2026-11-01"
+    assert filters[-1].date_to.isoformat() == "2026-10-31"
+
+
+def test_insights(client):
+    r = client.get("/api/players/tester/insights?last_n=50")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["enough_data"] is True
+    assert len(body["weaknesses"]) == 3
+    assert body["maps"]["pick"][0]["map"] == "de_mirage"
+
+
+def test_ai_advice(client, monkeypatch):
+    def fake_advice(stats, insights, maps, question, use_cache):
+        assert insights["enough_data"] is True
+        return {"model": "test", "cached": False, "created_at": None, "advice": f"ok: {question}"}
+
+    monkeypatch.setattr(api, "get_ai_advice", fake_advice)
+    r = client.post("/api/players/tester/ai-advice", json={"last_n": 20, "question": "какие карты?"})
+    assert r.status_code == 200
+    assert r.json()["advice"] == "ok: какие карты?"
+
+
+def test_ai_unavailable_503(client, monkeypatch):
+    def broken(*args, **kwargs):
+        raise AIUnavailableError("нет ключа")
+
+    monkeypatch.setattr(api, "get_ai_advice", broken)
+    r = client.post("/api/players/tester/ai-advice")
+    assert r.status_code == 503
+    assert r.json()["error"]["code"] == "ai_unavailable"

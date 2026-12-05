@@ -39,3 +39,6 @@ Thumbs.db
 /pyvenv.cfg
 # DB backups
 backups/
+
+# Pytest
+.pytest_cache/
