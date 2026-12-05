@@ -12,7 +12,7 @@ from services.faceit_api import (
 
 # Версия формата строки player_match_stats. Матчи с меньшей версией
 # импортируются заново, чтобы заполнить новые поля.
-IMPORT_VERSION = 2
+IMPORT_VERSION = 3
 
 # sync_player не ходит в FACEIT чаще, чем раз в столько минут
 DEFAULT_SYNC_INTERVAL_MINUTES = 10
@@ -49,10 +49,16 @@ def get_stat(stats, *names):
     if not isinstance(stats, dict):
         return None
 
-    normalized_stats = {normalize_stat_name(key): value for key, value in stats.items()}
+    normalized_stats = {}
+    for key, value in stats.items():
+        # setdefault: при совпадении («Headshots» и «Headshots %») не перезаписываем
+        normalized_stats.setdefault(normalize_stat_name(key), value)
 
     for name in names:
-        value = normalized_stats.get(normalize_stat_name(name))
+        # Сначала точное имя, потом нормализованное
+        value = stats.get(name)
+        if value is None or str(value).strip() in ("", "-"):
+            value = normalized_stats.get(normalize_stat_name(name))
         if value is not None and str(value).strip() not in ("", "-"):
             return value
 
