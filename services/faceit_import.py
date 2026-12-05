@@ -1,27 +1,32 @@
+"""Импорт матчей FACEIT в PostgreSQL."""
 
-from datetime import datetime, timezone
-
-from services.faceit_api import (
-    get_player,
-    get_player_matches,
-    get_match_stats,
-    get_match_details
-)
+from datetime import datetime, timedelta, timezone
 
 from services.database import get_connection, save_player
+from services.faceit_api import (
+    get_match_stats,
+    get_player,
+    iter_player_history,
+)
 
 
-# Показывать дополнительные поля FACEIT API
-PRINT_EXTRA_STATS = True
+# Версия формата строки player_match_stats. Матчи с меньшей версией
+# импортируются заново, чтобы заполнить новые поля.
+IMPORT_VERSION = 2
+
+# sync_player не ходит в FACEIT чаще, чем раз в столько минут
+DEFAULT_SYNC_INTERVAL_MINUTES = 10
+
+
+class PlayerNotFoundError(Exception):
+    pass
 
 
 def to_int(value):
     try:
         if value is None:
             return None
-
         return int(float(str(value).replace(",", ".")))
-
     except (ValueError, TypeError):
         return None
 
@@ -30,108 +35,43 @@ def to_float(value):
     try:
         if value is None:
             return None
-
         value = str(value).replace(",", ".").replace("%", "").strip()
-
         return float(value)
-
     except (ValueError, TypeError):
         return None
 
 
 def normalize_stat_name(name):
-    return "".join(
-        char.lower()
-        for char in str(name)
-        if char.isalnum()
-    )
+    return "".join(char.lower() for char in str(name) if char.isalnum())
 
 
 def get_stat(stats, *names):
-
     if not isinstance(stats, dict):
         return None
 
-    normalized_stats = {
-        normalize_stat_name(key): value
-        for key, value in stats.items()
-    }
+    normalized_stats = {normalize_stat_name(key): value for key, value in stats.items()}
 
     for name in names:
-
-        value = normalized_stats.get(
-            normalize_stat_name(name)
-        )
-
+        value = normalized_stats.get(normalize_stat_name(name))
         if value is not None and str(value).strip() not in ("", "-"):
             return value
 
     return None
 
 
-def print_extra_stats(stats):
-
-    keywords = (
-        "entry",
-        "duel",
-        "opening",
-        "clutch",
-        "1v1",
-        "utility",
-        "grenade",
-        "flash",
-        "blind",
-        "smoke",
-        "molotov",
-        "he",
-        "trade"
-    )
-
-    print("\n===== AVAILABLE EXTRA FACEIT STATS =====")
-
-    found = False
-
-    for key, value in stats.items():
-
-        if any(word in normalize_stat_name(key) for word in keywords):
-
-            print(f"{key}: {value}")
-            found = True
-
-    if not found:
-        print("Дополнительные показатели в этом матче не найдены.")
-
-    print("========================================\n")
-
-
 def convert_timestamp(value):
-
     if value is None:
         return None
 
     try:
-
         if isinstance(value, (int, float)):
-            return datetime.fromtimestamp(
-                value,
-                tz=timezone.utc
-            )
+            return datetime.fromtimestamp(value, tz=timezone.utc)
 
         if isinstance(value, str):
-
             try:
-                timestamp = float(value)
-
-                return datetime.fromtimestamp(
-                    timestamp,
-                    tz=timezone.utc
-                )
-
+                return datetime.fromtimestamp(float(value), tz=timezone.utc)
             except ValueError:
-
-                return datetime.fromisoformat(
-                    value.replace("Z", "+00:00")
-                )
+                return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
     except (ValueError, TypeError, OverflowError):
         return None
@@ -139,462 +79,270 @@ def convert_timestamp(value):
     return None
 
 
-def import_matches(nickname):
+# Колонка в player_match_stats -> (функция преобразования, названия полей FACEIT)
+PLAYER_STAT_FIELDS = {
+    "kills": (to_int, ("Kills",)),
+    "deaths": (to_int, ("Deaths",)),
+    "assists": (to_int, ("Assists",)),
+    "kd": (to_float, ("K/D Ratio",)),
+    "kr": (to_float, ("K/R Ratio",)),
+    "adr": (to_float, ("ADR",)),
+    "damage": (to_int, ("Damage",)),
+    "hs_kills": (to_int, ("Headshots",)),
+    "hs_percent": (to_float, ("Headshots %",)),
+    "mvps": (to_int, ("MVPs",)),
+    "double_kills": (to_int, ("Double Kills",)),
+    "triple_kills": (to_int, ("Triple Kills",)),
+    "quadro_kills": (to_int, ("Quadro Kills",)),
+    "penta_kills": (to_int, ("Penta Kills",)),
+    "first_kills": (to_int, ("First Kills",)),
+    "entry_count": (to_int, ("Entry Count", "Total Entry Count")),
+    "entry_wins": (to_int, ("Entry Wins", "Total Entry Wins")),
+    "one_v_one_count": (to_int, ("1v1Count", "1v1 Count")),
+    "one_v_one_wins": (to_int, ("1v1Wins", "1v1 Wins")),
+    "one_v_two_count": (to_int, ("1v2Count", "1v2 Count")),
+    "one_v_two_wins": (to_int, ("1v2Wins", "1v2 Wins")),
+    "clutch_kills": (to_int, ("Clutch Kills",)),
+    "utility_count": (to_int, ("Utility Count",)),
+    "utility_damage": (to_float, ("Utility Damage",)),
+    "utility_successes": (to_int, ("Utility Successes",)),
+    "utility_enemies": (to_int, ("Utility Enemies",)),
+    "flash_count": (to_int, ("Flash Count",)),
+    "flash_successes": (to_int, ("Flash Successes",)),
+    "enemies_flashed": (to_int, ("Enemies Flashed",)),
+    "sniper_kills": (to_int, ("Sniper Kills",)),
+    "pistol_kills": (to_int, ("Pistol Kills",)),
+    "knife_kills": (to_int, ("Knife Kills",)),
+    "zeus_kills": (to_int, ("Zeus Kills",)),
+}
 
-    print("\nПолучаем профиль FACEIT...")
 
-    player = get_player(nickname)
+def parse_match(match_stats, player_id, history_item=None):
+    """Разбирает ответ /matches/{id}/stats для одного игрока.
 
-    if not player:
+    Возвращает {"match": {...}, "stats": {...}} или None,
+    если игрока в матче нет.
+    """
+
+    rounds = (match_stats or {}).get("rounds") or []
+    if not rounds:
+        return None
+
+    round_data = rounds[0]
+    round_stats = round_data.get("round_stats", {})
+    teams = round_data.get("teams", [])
+    history_item = history_item or {}
+
+    player_stats = None
+    player_team_number = None
+    team_scores = []
+    winner = None
+
+    for team_index, team in enumerate(teams, start=1):
+        team_stats = team.get("team_stats", {})
+        team_scores.append(to_int(team_stats.get("Final Score")))
+
+        if str(team_stats.get("Team Win")) == "1" or (
+            round_stats.get("Winner") and round_stats.get("Winner") == team.get("team_id")
+        ):
+            winner = str(team_index)
+
+        for current_player in team.get("players", []):
+            if current_player.get("player_id") == player_id:
+                player_stats = current_player.get("player_stats", {})
+                player_team_number = team_index
+
+    if player_stats is None:
+        return None
+
+    stats = {
+        column: convert(get_stat(player_stats, *names))
+        for column, (convert, names) in PLAYER_STAT_FIELDS.items()
+    }
+
+    result = get_stat(player_stats, "Result")
+    if result is not None:
+        win = str(result).strip() == "1"
+    elif winner is not None:
+        win = winner == str(player_team_number)
+    else:
+        win = None
+
+    stats["win"] = win
+    stats["player_team_number"] = player_team_number
+
+    match = {
+        "faceit_match_id": match_stats.get("match_id") or history_item.get("match_id")
+        or round_data.get("match_id"),
+        "map_name": round_stats.get("Map"),
+        "rounds_played": to_int(round_stats.get("Rounds")),
+        "team1_score": team_scores[0] if len(team_scores) > 0 else None,
+        "team2_score": team_scores[1] if len(team_scores) > 1 else None,
+        "winner": winner,
+        "started_at": convert_timestamp(history_item.get("started_at")),
+        "finished_at": convert_timestamp(history_item.get("finished_at")),
+        "game_mode": history_item.get("game_mode") or round_data.get("game_mode"),
+        "competition_type": history_item.get("competition_type"),
+    }
+
+    return {"match": match, "stats": stats}
+
+
+def save_match(connection, player_db_id, parsed):
+    match = parsed["match"]
+    stats = parsed["stats"]
+
+    match_columns = list(match.keys())
+    update_match = ", ".join(
+        f"{col} = COALESCE(EXCLUDED.{col}, matches.{col})"
+        for col in match_columns if col != "faceit_match_id"
+    )
+
+    match_db_id = connection.execute(
+        f"""
+        INSERT INTO matches ({", ".join(match_columns)})
+        VALUES ({", ".join(["%s"] * len(match_columns))})
+        ON CONFLICT (faceit_match_id) DO UPDATE SET {update_match}
+        RETURNING id;
+        """,
+        [match[col] for col in match_columns],
+    ).fetchone()[0]
+
+    stats = dict(stats, import_version=IMPORT_VERSION)
+    stat_columns = list(stats.keys())
+    update_stats = ", ".join(f"{col} = EXCLUDED.{col}" for col in stat_columns)
+
+    connection.execute(
+        f"""
+        INSERT INTO player_match_stats (player_id, match_id, {", ".join(stat_columns)})
+        VALUES (%s, %s, {", ".join(["%s"] * len(stat_columns))})
+        ON CONFLICT (player_id, match_id) DO UPDATE SET {update_stats};
+        """,
+        [player_db_id, match_db_id] + [stats[col] for col in stat_columns],
+    )
+
+    return match_db_id
+
+
+def _imported_match_ids(connection, player_db_id):
+    rows = connection.execute(
+        """
+        SELECT m.faceit_match_id
+        FROM player_match_stats s
+        JOIN matches m ON m.id = s.match_id
+        WHERE s.player_id = %s AND s.import_version >= %s;
+        """,
+        (player_db_id, IMPORT_VERSION),
+    ).fetchall()
+    return {row[0] for row in rows}
+
+
+def get_player_row(nickname):
+    with get_connection() as connection:
+        return connection.execute(
+            """
+            SELECT id, faceit_player_id, last_synced_at
+            FROM players WHERE lower(nickname) = lower(%s)
+            ORDER BY updated_at DESC LIMIT 1;
+            """,
+            (nickname,),
+        ).fetchone()
+
+
+def sync_player(nickname, max_matches=None, force=False,
+                min_interval_minutes=DEFAULT_SYNC_INTERVAL_MINUTES, verbose=False):
+    """Загружает новые матчи игрока в базу.
+
+    max_matches=None — вся история. Уже импортированные матчи пропускаются.
+    Без force синхронизация не чаще раза в min_interval_minutes.
+    """
+
+    log = print if verbose else (lambda *args, **kwargs: None)
+
+    existing = get_player_row(nickname)
+    if existing and not force and existing[2] is not None:
+        if datetime.now(timezone.utc) - existing[2] < timedelta(minutes=min_interval_minutes):
+            return {
+                "player_db_id": existing[0],
+                "skipped_recent_sync": True,
+                "imported": 0,
+                "already_imported": None,
+                "failed": 0,
+            }
+
+    player = get_player(nickname, raise_errors=True)
+    if not player or not player.get("player_id"):
+        raise PlayerNotFoundError(nickname)
+
+    player_id = player["player_id"]
+    player_db_id = save_player(player)
+    log("Игрок:", player.get("nickname"), "| ID в базе:", player_db_id)
+
+    history = list(iter_player_history(player_id, max_matches=max_matches))
+    log("Матчей в истории FACEIT:", len(history))
+
+    imported = 0
+    failed = 0
+
+    with get_connection() as connection:
+        done = _imported_match_ids(connection, player_db_id)
+        todo = [
+            item for item in history
+            if item.get("match_id") and item["match_id"] not in done
+            and item.get("status", "finished").lower() == "finished"
+        ]
+        log("Новых матчей для загрузки:", len(todo))
+
+        for item in todo:
+            match_stats = get_match_stats(item["match_id"])
+            parsed = parse_match(match_stats, player_id, item)
+
+            if not parsed:
+                failed += 1
+                continue
+
+            save_match(connection, player_db_id, parsed)
+            connection.commit()
+            imported += 1
+
+            if verbose:
+                m, s = parsed["match"], parsed["stats"]
+                log(
+                    f"  {m['map_name']} {m['team1_score']}:{m['team2_score']} "
+                    f"{'WIN' if s['win'] else 'LOSS'} K/D {s['kd']} ADR {s['adr']}"
+                )
+
+        connection.execute(
+            "UPDATE players SET last_synced_at = now() WHERE id = %s;",
+            (player_db_id,),
+        )
+
+    return {
+        "player_db_id": player_db_id,
+        "skipped_recent_sync": False,
+        "history_matches": len(history),
+        "imported": imported,
+        "already_imported": len(history) - len(todo),
+        "failed": failed,
+    }
+
+
+def import_matches(nickname, limit=20):
+    """Совместимость со старым main.py: загружает последние limit матчей."""
+
+    print("\nСинхронизируем матчи FACEIT...")
+
+    try:
+        result = sync_player(nickname, max_matches=limit, force=True, verbose=True)
+    except PlayerNotFoundError:
         print("Игрок не найден!")
         return None
 
-    player_id = player.get("player_id")
-
-    if not player_id:
-        print("FACEIT Player ID не найден!")
-        return None
-
-    player_db_id = save_player(player)
-
-    print("Игрок:", player.get("nickname"))
-    print("FACEIT ID:", player_id)
-    print("ID в PostgreSQL:", player_db_id)
-
-    print("\nПолучаем историю матчей...")
-
-    matches_data = get_player_matches(
-        player_id,
-        limit=20
-    )
-
-    if not matches_data:
-        print("История матчей не найдена!")
-        return None
-
-    matches = matches_data.get("items", [])
-
-    print("Найдено матчей:", len(matches))
-
-    imported = 0
-    skipped = 0
-    extra_stats_printed = False
-
-    with get_connection() as connection:
-
-        for match in matches:
-
-            match_id = match.get("match_id")
-
-            if not match_id:
-                skipped += 1
-                continue
-
-            print("\nОбрабатываем матч:", match_id)
-
-            match_stats = get_match_stats(match_id)
-
-            if not match_stats:
-                print("Статистика матча недоступна!")
-                skipped += 1
-                continue
-
-            rounds = match_stats.get("rounds", [])
-
-            if not rounds:
-                print("Данные матча отсутствуют!")
-                skipped += 1
-                continue
-
-            teams = rounds[0].get("teams", [])
-
-            details = get_match_details(match_id)
-
-            if not details:
-                print("Подробная информация о матче недоступна!")
-                skipped += 1
-                continue
-
-            # Получаем карту
-            voting = details.get("voting", {})
-            map_data = voting.get("map", {})
-            map_pick = map_data.get("pick")
-
-            if isinstance(map_pick, list):
-                map_name = map_pick[0] if map_pick else None
-            else:
-                map_name = map_pick
-
-            # Получаем результаты матча
-            results = details.get("results", {})
-            faction_scores = results.get("score", {})
-            winning_faction = results.get("winner")
-
-            factions = details.get("teams", {})
-
-            faction1_id = factions.get(
-                "faction1", {}
-            ).get("faction_id")
-
-            faction2_id = factions.get(
-                "faction2", {}
-            ).get("faction_id")
-
-            team1_score = to_int(
-                faction_scores.get("faction1")
-            )
-
-            team2_score = to_int(
-                faction_scores.get("faction2")
-            )
-
-            winner = None
-            player_stats = None
-            player_team_number = None
-
-            # Обрабатываем обе команды
-            for team_index, team in enumerate(teams, start=1):
-
-                team_id = team.get("team_id")
-
-                if (
-                    team_id == faction1_id
-                    and winning_faction == "faction1"
-                ):
-                    winner = str(team_index)
-
-                elif (
-                    team_id == faction2_id
-                    and winning_faction == "faction2"
-                ):
-                    winner = str(team_index)
-
-                # Ищем игрока
-                for current_player in team.get("players", []):
-
-                    if current_player.get("player_id") == player_id:
-
-                        player_stats = current_player.get(
-                            "player_stats", {}
-                        )
-
-                        player_team_number = team_index
-
-            if not player_stats:
-                print("Статистика игрока не найдена!")
-                skipped += 1
-                continue
-
-            # Выводим реальные дополнительные поля API один раз
-            if PRINT_EXTRA_STATS and not extra_stats_printed:
-
-                print_extra_stats(player_stats)
-                extra_stats_printed = True
-
-            # Основная статистика
-            kills = to_int(player_stats.get("Kills"))
-            deaths = to_int(player_stats.get("Deaths"))
-            assists = to_int(player_stats.get("Assists"))
-
-            kd = to_float(player_stats.get("K/D Ratio"))
-            adr = to_float(player_stats.get("ADR"))
-
-            hs_kills = to_int(player_stats.get("Headshots"))
-            hs_percent = to_float(player_stats.get("Headshots %"))
-
-            damage = to_int(player_stats.get("Damage"))
-            trade_kills = to_int(
-                player_stats.get("Trade Kills")
-            )
-
-            finished_at = convert_timestamp(
-                details.get("finished_at")
-            )
-
-            # DUEL STATISTICS
-
-            entry_count = to_int(
-                get_stat(
-                    player_stats,
-                    "Entry Count",
-                    "Total Entry Count",
-                    "Entry Attempts"
-                )
-            )
-
-            entry_wins = to_int(
-                get_stat(
-                    player_stats,
-                    "Entry Wins",
-                    "Total Entry Wins",
-                    "Entry Kills"
-                )
-            )
-
-            one_v_one_count = to_int(
-                get_stat(
-                    player_stats,
-                    "1v1 Count",
-                    "Total 1v1 Count",
-                    "1v1s"
-                )
-            )
-
-            one_v_one_wins = to_int(
-                get_stat(
-                    player_stats,
-                    "1v1 Wins",
-                    "Total 1v1 Wins"
-                )
-            )
-
-            # GRENADE STATISTICS
-
-            utility_count = to_int(
-                get_stat(
-                    player_stats,
-                    "Utility Count",
-                    "Total Utility Count",
-                    "Grenades Thrown"
-                )
-            )
-
-            utility_damage = to_float(
-                get_stat(
-                    player_stats,
-                    "Utility Damage",
-                    "Total Utility Damage",
-                    "Grenade Damage"
-                )
-            )
-
-            utility_successes = to_int(
-                get_stat(
-                    player_stats,
-                    "Utility Successes",
-                    "Total Utility Successes"
-                )
-            )
-
-            flash_count = to_int(
-                get_stat(
-                    player_stats,
-                    "Flash Count",
-                    "Total Flash Count",
-                    "Flashes Thrown"
-                )
-            )
-
-            flash_successes = to_int(
-                get_stat(
-                    player_stats,
-                    "Flash Successes",
-                    "Total Flash Successes"
-                )
-            )
-
-            enemies_flashed = to_int(
-                get_stat(
-                    player_stats,
-                    "Enemies Flashed",
-                    "Total Enemies Flashed"
-                )
-            )
-
-            # Сохраняем матч
-            result = connection.execute(
-                """
-                INSERT INTO matches (
-                    faceit_match_id,
-                    map_name,
-                    finished_at,
-                    rounds_played,
-                    team1_score,
-                    team2_score,
-                    winner
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-
-                ON CONFLICT (faceit_match_id)
-                DO UPDATE SET
-                    map_name = EXCLUDED.map_name,
-                    finished_at = EXCLUDED.finished_at,
-                    team1_score = EXCLUDED.team1_score,
-                    team2_score = EXCLUDED.team2_score,
-                    winner = EXCLUDED.winner
-
-                RETURNING id;
-                """,
-                (
-                    match_id,
-                    map_name,
-                    finished_at,
-                    None,
-                    team1_score,
-                    team2_score,
-                    winner
-                )
-            )
-
-            match_db_id = result.fetchone()[0]
-
-            # Сохраняем статистику игрока
-            connection.execute(
-                """
-                INSERT INTO player_match_stats (
-                    player_id,
-                    match_id,
-                    kills,
-                    deaths,
-                    assists,
-                    kd,
-                    adr,
-                    hs_kills,
-                    hs_percent,
-                    damage,
-                    trade_kills,
-                    player_team_number,
-
-                    entry_count,
-                    entry_wins,
-                    one_v_one_count,
-                    one_v_one_wins,
-
-                    utility_count,
-                    utility_damage,
-                    utility_successes,
-
-                    flash_count,
-                    flash_successes,
-                    enemies_flashed
-                )
-                VALUES (
-                    %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s,
-                    %s, %s, %s,
-                    %s, %s, %s
-                )
-
-                ON CONFLICT (player_id, match_id)
-                DO UPDATE SET
-                    kills = EXCLUDED.kills,
-                    deaths = EXCLUDED.deaths,
-                    assists = EXCLUDED.assists,
-                    kd = EXCLUDED.kd,
-                    adr = EXCLUDED.adr,
-                    hs_kills = EXCLUDED.hs_kills,
-                    hs_percent = EXCLUDED.hs_percent,
-                    damage = EXCLUDED.damage,
-                    trade_kills = EXCLUDED.trade_kills,
-                    player_team_number = EXCLUDED.player_team_number,
-
-                    entry_count = COALESCE(
-                        EXCLUDED.entry_count,
-                        player_match_stats.entry_count
-                    ),
-
-                    entry_wins = COALESCE(
-                        EXCLUDED.entry_wins,
-                        player_match_stats.entry_wins
-                    ),
-
-                    one_v_one_count = COALESCE(
-                        EXCLUDED.one_v_one_count,
-                        player_match_stats.one_v_one_count
-                    ),
-
-                    one_v_one_wins = COALESCE(
-                        EXCLUDED.one_v_one_wins,
-                        player_match_stats.one_v_one_wins
-                    ),
-
-                    utility_count = COALESCE(
-                        EXCLUDED.utility_count,
-                        player_match_stats.utility_count
-                    ),
-
-                    utility_damage = COALESCE(
-                        EXCLUDED.utility_damage,
-                        player_match_stats.utility_damage
-                    ),
-
-                    utility_successes = COALESCE(
-                        EXCLUDED.utility_successes,
-                        player_match_stats.utility_successes
-                    ),
-
-                    flash_count = COALESCE(
-                        EXCLUDED.flash_count,
-                        player_match_stats.flash_count
-                    ),
-
-                    flash_successes = COALESCE(
-                        EXCLUDED.flash_successes,
-                        player_match_stats.flash_successes
-                    ),
-
-                    enemies_flashed = COALESCE(
-                        EXCLUDED.enemies_flashed,
-                        player_match_stats.enemies_flashed
-                    );
-                """,
-                (
-                    player_db_id,
-                    match_db_id,
-                    kills,
-                    deaths,
-                    assists,
-                    kd,
-                    adr,
-                    hs_kills,
-                    hs_percent,
-                    damage,
-                    trade_kills,
-                    player_team_number,
-
-                    entry_count,
-                    entry_wins,
-                    one_v_one_count,
-                    one_v_one_wins,
-
-                    utility_count,
-                    utility_damage,
-                    utility_successes,
-
-                    flash_count,
-                    flash_successes,
-                    enemies_flashed
-                )
-            )
-
-            imported += 1
-
-            print("Матч успешно сохранён!")
-            print("Карта:", map_name)
-            print("Счёт:", team1_score, "-", team2_score)
-            print("Победитель:", winner)
-
-            print(
-                f"Kills: {kills} | Deaths: {deaths} | "
-                f"ADR: {adr} | K/D: {kd}"
-            )
-
-            print(
-                f"Entry: {entry_wins}/{entry_count} | "
-                f"1v1: {one_v_one_wins}/{one_v_one_count}"
-            )
-
-            print(
-                f"Utility damage: {utility_damage} | "
-                f"Flashes: {flash_count} | "
-                f"Enemies flashed: {enemies_flashed}"
-            )
-
     print("\n====================================")
     print("FACEIT IMPORT COMPLETED!")
-    print("Импортировано матчей:", imported)
-    print("Пропущено матчей:", skipped)
+    print("Импортировано матчей:", result["imported"])
+    print("Уже были в базе:", result["already_imported"])
+    print("Пропущено матчей:", result["failed"])
     print("====================================")
 
-    return player_db_id
+    return result["player_db_id"]

@@ -1,0 +1,165 @@
+"""Схема БД. Все команды идемпотентны: их можно запускать на новой
+и на уже существующей базе (локальной или Supabase)."""
+
+from psycopg import sql
+
+
+# Колонки, которые появились после первой версии схемы.
+# Для старых баз они добавляются через ALTER TABLE ... ADD COLUMN IF NOT EXISTS.
+EXTRA_COLUMNS = {
+    "players": [
+        ("skill_level", "INTEGER"),
+        ("last_synced_at", "TIMESTAMPTZ"),
+    ],
+    "matches": [
+        ("game_mode", "VARCHAR(20)"),
+        ("competition_type", "VARCHAR(50)"),
+    ],
+    "player_match_stats": [
+        ("player_team_number", "INTEGER"),
+        ("win", "BOOLEAN"),
+        ("kr", "NUMERIC(6, 2)"),
+        ("mvps", "INTEGER"),
+        ("double_kills", "INTEGER"),
+        ("triple_kills", "INTEGER"),
+        ("quadro_kills", "INTEGER"),
+        ("penta_kills", "INTEGER"),
+        ("first_kills", "INTEGER"),
+        ("entry_count", "INTEGER"),
+        ("entry_wins", "INTEGER"),
+        ("one_v_one_count", "INTEGER"),
+        ("one_v_one_wins", "INTEGER"),
+        ("one_v_two_count", "INTEGER"),
+        ("one_v_two_wins", "INTEGER"),
+        ("clutch_kills", "INTEGER"),
+        ("utility_count", "INTEGER"),
+        ("utility_damage", "NUMERIC(10, 2)"),
+        ("utility_successes", "INTEGER"),
+        ("utility_enemies", "INTEGER"),
+        ("flash_count", "INTEGER"),
+        ("flash_successes", "INTEGER"),
+        ("enemies_flashed", "INTEGER"),
+        ("sniper_kills", "INTEGER"),
+        ("pistol_kills", "INTEGER"),
+        ("knife_kills", "INTEGER"),
+        ("zeus_kills", "INTEGER"),
+        ("import_version", "INTEGER"),
+    ],
+}
+
+
+BASE_TABLES = [
+    """
+    CREATE TABLE IF NOT EXISTS players (
+        id BIGSERIAL PRIMARY KEY,
+        faceit_player_id VARCHAR(100) UNIQUE NOT NULL,
+        nickname VARCHAR(100) NOT NULL,
+        steam_id VARCHAR(32),
+        country VARCHAR(10),
+        current_elo INTEGER,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS matches (
+        id BIGSERIAL PRIMARY KEY,
+        faceit_match_id VARCHAR(150) UNIQUE NOT NULL,
+        map_name VARCHAR(100),
+        started_at TIMESTAMPTZ,
+        finished_at TIMESTAMPTZ,
+        rounds_played INTEGER,
+        team1_score INTEGER,
+        team2_score INTEGER,
+        winner VARCHAR(100),
+        demo_path TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS player_match_stats (
+        id BIGSERIAL PRIMARY KEY,
+        player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        match_id BIGINT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        kills INTEGER DEFAULT 0,
+        deaths INTEGER DEFAULT 0,
+        assists INTEGER DEFAULT 0,
+        kd NUMERIC(6, 2),
+        adr NUMERIC(6, 2),
+        hs_kills INTEGER DEFAULT 0,
+        hs_percent NUMERIC(6, 2),
+        kast NUMERIC(6, 2),
+        damage INTEGER DEFAULT 0,
+        opening_kills INTEGER DEFAULT 0,
+        opening_deaths INTEGER DEFAULT 0,
+        trade_kills INTEGER DEFAULT 0,
+        clutches_played INTEGER DEFAULT 0,
+        clutches_won INTEGER DEFAULT 0,
+        ct_kills INTEGER DEFAULT 0,
+        ct_deaths INTEGER DEFAULT 0,
+        t_kills INTEGER DEFAULT 0,
+        t_deaths INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (player_id, match_id)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS position_stats (
+        id BIGSERIAL PRIMARY KEY,
+        player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        match_id BIGINT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+        position_name VARCHAR(100) NOT NULL,
+        kills INTEGER DEFAULT 0,
+        deaths INTEGER DEFAULT 0,
+        kd NUMERIC(6, 2),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (player_id, match_id, position_name)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS elo_history (
+        id BIGSERIAL PRIMARY KEY,
+        player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+        elo INTEGER,
+        skill_level INTEGER,
+        recorded_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ai_advice_cache (
+        cache_key VARCHAR(64) PRIMARY KEY,
+        response TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+]
+
+
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS idx_matches_map ON matches(map_name);",
+    "CREATE INDEX IF NOT EXISTS idx_matches_finished ON matches(finished_at);",
+    "CREATE INDEX IF NOT EXISTS idx_player_stats_player ON player_match_stats(player_id);",
+    "CREATE INDEX IF NOT EXISTS idx_player_stats_match ON player_match_stats(match_id);",
+    "CREATE INDEX IF NOT EXISTS idx_positions_player ON position_stats(player_id);",
+    "CREATE INDEX IF NOT EXISTS idx_positions_match ON position_stats(match_id);",
+    "CREATE INDEX IF NOT EXISTS idx_elo_history_player ON elo_history(player_id, recorded_at);",
+]
+
+
+def apply_schema(connection):
+    """Создаёт таблицы и добавляет недостающие колонки."""
+
+    for statement in BASE_TABLES:
+        connection.execute(statement)
+
+    for table, columns in EXTRA_COLUMNS.items():
+        for column_name, column_type in columns:
+            connection.execute(
+                sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS {} " + column_type).format(
+                    sql.Identifier(table),
+                    sql.Identifier(column_name),
+                )
+            )
+
+    for statement in INDEXES:
+        connection.execute(statement)

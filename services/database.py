@@ -29,25 +29,25 @@ if __name__ == "__main__":
 
 
 def save_player(player):
+    """Сохраняет профиль игрока и точку истории ELO. Возвращает id в базе."""
+
     cs2 = player.get("games", {}).get("cs2", {})
 
     with get_connection() as connection:
-        result = connection.execute(
+        player_db_id = connection.execute(
             """
             INSERT INTO players (
-                faceit_player_id,
-                nickname,
-                steam_id,
-                country,
-                current_elo
+                faceit_player_id, nickname, steam_id, country,
+                current_elo, skill_level
             )
-            VALUES (%s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (faceit_player_id)
             DO UPDATE SET
                 nickname = EXCLUDED.nickname,
                 steam_id = EXCLUDED.steam_id,
                 country = EXCLUDED.country,
                 current_elo = EXCLUDED.current_elo,
+                skill_level = EXCLUDED.skill_level,
                 updated_at = CURRENT_TIMESTAMP
             RETURNING id;
             """,
@@ -56,12 +56,27 @@ def save_player(player):
                 player["nickname"],
                 cs2.get("game_player_id"),
                 player.get("country"),
-                cs2.get("faceit_elo")
-            )
+                cs2.get("faceit_elo"),
+                cs2.get("skill_level"),
+            ),
+        ).fetchone()[0]
+
+        # Новая точка ELO, только если значение изменилось
+        connection.execute(
+            """
+            INSERT INTO elo_history (player_id, elo, skill_level)
+            SELECT %s, %s, %s
+            WHERE %s IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM elo_history h
+                WHERE h.player_id = %s
+                  AND h.id = (SELECT max(id) FROM elo_history WHERE player_id = %s)
+                  AND h.elo = %s
+            );
+            """,
+            (
+                player_db_id, cs2.get("faceit_elo"), cs2.get("skill_level"),
+                cs2.get("faceit_elo"), player_db_id, player_db_id, cs2.get("faceit_elo"),
+            ),
         )
-
-        player_db_id = result.fetchone()[0]
-
-    print("Игрок сохранён в PostgreSQL!")
 
     return player_db_id
