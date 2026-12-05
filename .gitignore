@@ -37,3 +37,5 @@ Thumbs.db
 /Scripts/
 /share/
 /pyvenv.cfg
+# DB backups
+backups/

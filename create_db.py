@@ -16,6 +16,7 @@ DB_PORT = os.getenv("DB_PORT", "5432")
 DB_NAME = os.getenv("DB_NAME", "faceit_analytics")
 DB_USER = os.getenv("DB_USER", "postgres")
 DB_PASSWORD = os.getenv("DB_PASSWORD")
+DB_SSLMODE = os.getenv("DB_SSLMODE", "prefer")
 
 
 def create_database():
@@ -32,6 +33,7 @@ def create_database():
         dbname="postgres",
         user=DB_USER,
         password=DB_PASSWORD,
+        sslmode=DB_SSLMODE,
         autocommit=True
     ) as connection:
 
@@ -59,7 +61,8 @@ def create_database():
         port=DB_PORT,
         dbname=DB_NAME,
         user=DB_USER,
-        password=DB_PASSWORD
+        password=DB_PASSWORD,
+        sslmode=DB_SSLMODE
     ) as connection:
 
         # 1. Игроки
