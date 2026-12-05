@@ -93,11 +93,11 @@ def main():
         map_name, matches, kills, deaths, kd, adr, hs = row
 
         print(
-            f"{map_name:<15}"
+            f"{str(map_name):<15}"
             f"{matches:<12}"
-            f"{kd:<12}"
-            f"{adr:<12}"
-            f"{hs:<12}"
+            f"{str(kd if kd is not None else 'N/A'):<12}"
+            f"{str(adr if adr is not None else 'N/A'):<12}"
+            f"{str(hs if hs is not None else 'N/A'):<12}"
         )
 
     # 8. Последние 10 матчей
@@ -164,9 +164,9 @@ def main():
             f"{str(map_name):<13}"
             f"{score:<10}"
             f"{match_result:<10}"
-            f"{kills:<5}"
-            f"{deaths:<5}"
-            f"{assists:<5}"
+            f"{str(kills):<5}"
+            f"{str(deaths):<5}"
+            f"{str(assists):<5}"
             f"{str(kd):<8}"
             f"{str(adr):<8}"
             f"{str(hs_percent):<8}"

@@ -127,11 +127,51 @@ def create_database():
                 t_kills INTEGER DEFAULT 0,
                 t_deaths INTEGER DEFAULT 0,
 
+                -- Номер команды игрока в матче (1 или 2)
+                player_team_number INTEGER,
+
+                -- Дуэли (NULL = FACEIT не прислал данные)
+                entry_count INTEGER,
+                entry_wins INTEGER,
+                one_v_one_count INTEGER,
+                one_v_one_wins INTEGER,
+
+                -- Гранаты
+                utility_count INTEGER,
+                utility_damage NUMERIC(10, 2),
+                utility_successes INTEGER,
+                flash_count INTEGER,
+                flash_successes INTEGER,
+                enemies_flashed INTEGER,
+
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
                 UNIQUE (player_id, match_id)
             );
         """)
+
+        # Миграция для баз, созданных старой версией скрипта
+        new_columns = [
+            ("player_team_number", "INTEGER"),
+            ("entry_count", "INTEGER"),
+            ("entry_wins", "INTEGER"),
+            ("one_v_one_count", "INTEGER"),
+            ("one_v_one_wins", "INTEGER"),
+            ("utility_count", "INTEGER"),
+            ("utility_damage", "NUMERIC(10, 2)"),
+            ("utility_successes", "INTEGER"),
+            ("flash_count", "INTEGER"),
+            ("flash_successes", "INTEGER"),
+            ("enemies_flashed", "INTEGER"),
+        ]
+
+        for column_name, column_type in new_columns:
+            connection.execute(
+                sql.SQL(
+                    "ALTER TABLE player_match_stats "
+                    "ADD COLUMN IF NOT EXISTS {} " + column_type
+                ).format(sql.Identifier(column_name))
+            )
 
         # 4. Статистика по позициям
         connection.execute("""
