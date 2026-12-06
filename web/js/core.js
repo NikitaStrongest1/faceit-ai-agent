@@ -1129,6 +1129,12 @@
       : `<div class="train-card soon">${body}</div>`;
   }
 
+  /** Карточки категории: из свежего каталога, если он загружен (старые разборы хранят копию). */
+  function trainItems(f) {
+    const c = App.trainingCatalog;
+    return c ? c.items.filter((i) => i.category === f.category) : f.items || [];
+  }
+
   /** Блок «Что тренировать на Cybershoke» по training из /insights. */
   App.trainingBlock = function (training, aiTraining) {
     const focuses = (training && training.focuses) || [];
@@ -1147,7 +1153,7 @@
           </div>
           <p class="sub" style="margin:6px 0 12px;font-size:14px" data-no-i18n>${esc(App.tr(f.goal))}</p>
           ${(ai[f.category] || []).map((t) => `<div class="train-ai"><span class="tag orange">${esc(t.minutes)} мин</span><span data-no-i18n>${esc(t.focus)}</span></div>`).join("")}
-          <div class="train-grid">${(f.items || []).map((i) => trainCard(i, f.category)).join("")}</div>
+          <div class="train-grid">${trainItems(f).map((i) => trainCard(i, f.category)).join("")}</div>
           ${(f.nade_maps || []).length ? `<div class="filter-chips" style="margin-top:12px">
             <span class="muted" style="font-size:13px">Раскидки для твоих карт:</span>
             ${f.nade_maps.map((m) => `<a class="tag orange" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(mapName(m.map))}${m.matches ? ` · ${m.matches}` : ""} ${I.open}</a>`).join("")}</div>` : ""}

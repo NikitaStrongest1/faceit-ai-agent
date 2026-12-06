@@ -280,7 +280,11 @@
 
   if (id) {
     const r = App.reports.get(id);
-    if (r) renderReport(r);
+    if (r) {
+      renderReport(r);
+      // в сохранённом разборе карточки старые: подтягиваем актуальный каталог
+      api("/api/training/catalog").then((c) => { App.trainingCatalog = c; renderReport(r); }).catch(() => {});
+    }
     else root.innerHTML = `<div class="state"><h3>Разбор не найден</h3><p>Разборы хранятся в браузере, где их создали.</p><a class="btn btn-primary" href="/ai">Все разборы</a></div>`;
   } else renderList();
 })();
