@@ -3,6 +3,12 @@
   App.renderHeader("home");
   App.initAssistant();
 
+  const TEAM = [
+    { login: "NikitaStrongest1", role: "Автор проекта" },
+    { login: "DevShyngys", role: "Соавтор" },
+  ];
+  const GH = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
+
   const root = document.getElementById("app");
   const last = App.lastNick();
 
@@ -35,6 +41,23 @@
         ${feature(I.refresh, "Свежие данные", "Матчи подтягиваются с FACEIT автоматически. Кнопка «Обновить» загрузит новые игры.", "")}
       </div>
     </section>
+    <section class="section">
+      <div class="card-head"><h2>Команда проекта</h2></div>
+      <p class="muted" style="margin:-4px 0 14px">Сайт сделан командой из двух человек. Код и другие наши проекты на GitHub.</p>
+      <div class="team-grid">
+        ${TEAM.map((m) => `
+          <a class="team-card" href="https://github.com/${m.login}" target="_blank" rel="noopener">
+            <img src="https://github.com/${m.login}.png?size=112" alt="${m.login}" loading="lazy"
+              onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'avatar',textContent:'${m.login.slice(0, 2)}'}))">
+            <div class="who">
+              <div class="gh-name">${m.login}</div>
+              <div class="gh-role">${m.role}</div>
+            </div>
+            <span class="gh-link">${GH}GitHub</span>
+          </a>`).join("")}
+      </div>
+    </section>
+
     <footer class="foot">Данные: FACEIT Data API. Сайт не связан с FACEIT.</footer>
   `;
 

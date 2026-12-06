@@ -111,7 +111,7 @@ def test_insights(client):
 
 
 def test_ai_advice(client, monkeypatch):
-    def fake_advice(stats, insights, maps, question, use_cache):
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru"):
         assert insights["enough_data"] is True
         return {"model": "test", "cached": False, "created_at": None, "advice": f"ok: {question}"}
 
@@ -161,3 +161,25 @@ def test_static_assets(client):
     for path in ("/static/css/app.css", "/static/js/core.js"):
         r = client.get(path)
         assert r.status_code == 200, path
+
+
+def test_ai_advice_language(client, monkeypatch):
+    seen = {}
+
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru"):
+        seen["language"] = language
+        return {"model": "test", "cached": False, "created_at": None, "advice": "ok"}
+
+    monkeypatch.setattr(api, "get_ai_advice", fake_advice)
+    r = client.post("/api/players/tester/ai-advice", json={"language": "en"})
+    assert r.status_code == 200
+    assert seen["language"] == "en"
+    assert client.post("/api/players/tester/ai-advice", json={"language": "de"}).status_code == 422
+
+
+def test_build_prompt_english():
+    from services.ai_analysis import build_prompt
+
+    stats = {"filter": {"nickname": "tester"}}
+    assert build_prompt(stats, {}, [], language="en").startswith("Answer in English")
+    assert not build_prompt(stats, {}, []).startswith("Answer in English")

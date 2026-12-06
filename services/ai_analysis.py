@@ -64,7 +64,12 @@ STAT_KEYS = (
 )
 
 
-def build_prompt(stats, insights, map_stats, question=None):
+LANGUAGE_NOTE = {
+    "en": "Answer in English. Keep CS2 terms (K/D, ADR, entry, clutch) as is.\n",
+}
+
+
+def build_prompt(stats, insights, map_stats, question=None, language="ru"):
     compact_stats = {k: stats.get(k) for k in STAT_KEYS}
     ratings = {
         m: {"value": r["value"], "level": r["level"]}
@@ -77,7 +82,7 @@ def build_prompt(stats, insights, map_stats, question=None):
 
     question_block = f"Вопрос игрока: {question}\nОтветь на него в начале.\n" if question else ""
 
-    return USER_TEMPLATE.format(
+    return LANGUAGE_NOTE.get(language, "") + USER_TEMPLATE.format(
         nickname=stats.get("filter", {}).get("nickname"),
         filter=json.dumps(stats.get("filter", {}), ensure_ascii=False),
         stats=json.dumps(compact_stats, ensure_ascii=False, default=str),
@@ -120,7 +125,7 @@ def _cache_set(key, response):
         )
 
 
-def _call_openai(model, prompt):
+def _call_openai(model, prompt, instructions=SYSTEM_PROMPT):
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise AIUnavailableError("OPENAI_API_KEY не задан в .env")
@@ -131,7 +136,7 @@ def _call_openai(model, prompt):
         client = OpenAI(api_key=api_key)
         response = client.responses.create(
             model=model,
-            instructions=SYSTEM_PROMPT,
+            instructions=instructions,
             input=prompt,
         )
     except OpenAIError as error:
@@ -140,11 +145,11 @@ def _call_openai(model, prompt):
     return response.output_text
 
 
-def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True):
+def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, language="ru"):
     """Советы ИИ. Возвращает dict с текстом и признаком кэша."""
 
     model = os.getenv("OPENAI_MODEL") or DEFAULT_MODEL
-    prompt = build_prompt(stats, insights, map_stats, question)
+    prompt = build_prompt(stats, insights, map_stats, question, language)
     key = _cache_key(model, prompt)
 
     if use_cache:
@@ -152,7 +157,10 @@ def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True):
         if cached:
             return {"model": model, "cached": True, "created_at": cached[1], "advice": cached[0]}
 
-    text = _call_openai(model, prompt)
+    instructions = SYSTEM_PROMPT
+    if language == "en":
+        instructions = SYSTEM_PROMPT.replace("Отвечай на русском языке.", "Answer in English.")
+    text = _call_openai(model, prompt, instructions)
     _cache_set(key, text)
     return {"model": model, "cached": False, "created_at": None, "advice": text}
 

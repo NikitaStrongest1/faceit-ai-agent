@@ -8,6 +8,7 @@ import os
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -231,6 +232,7 @@ class AdviceRequest(BaseModel):
     map: str | None = None
     question: str | None = Field(None, max_length=500, description="Вопрос к ИИ, необязательно")
     use_cache: bool = True
+    language: Literal["ru", "en"] = "ru"
 
     model_config = {"populate_by_name": True}
 
@@ -245,7 +247,8 @@ def ai_advice(nickname: str, body: AdviceRequest | None = None):
     player_stats_data = stats.get_stats(flt)
     maps = stats.get_map_stats(flt)
     insights = build_insights(player_stats_data, _benchmarks_for(nickname), maps)
-    advice = get_ai_advice(player_stats_data, insights, maps, body.question, body.use_cache)
+    advice = get_ai_advice(player_stats_data, insights, maps, body.question, body.use_cache,
+                           body.language)
     return _json({"filter": flt.describe(), "insights": insights, **advice})
 
 

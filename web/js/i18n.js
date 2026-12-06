@@ -1,0 +1,363 @@
+/* Переключение языка RU / EN.
+ *
+ * Страницы пишутся на русском. В режиме EN каждый новый текст на странице
+ * (включая подписи SVG-графиков и подсказки) переводится по словарю ниже:
+ * фразы ищутся от самых длинных к коротким. Текст ответа ИИ не трогаем
+ * (атрибут data-no-i18n), ИИ сам отвечает на выбранном языке.
+ */
+(function () {
+  "use strict";
+
+  const EN = {
+    // шапка и общее
+    "Поиск": "Search", "Дашборд": "Dashboard", "Матчи": "Matches", "Карты": "Maps",
+    "Сильные стороны": "Strengths", "Сравнение": "Compare", "ИИ-инсайты": "AI insights",
+    "Ник на FACEIT": "FACEIT nickname", "Поиск игрока": "Player search",
+    "Уровень FACEIT": "FACEIT level", "Страна": "Country",
+    "Обновить": "Refresh", "Обновлено": "Updated", "Данные обновлены": "Data updated",
+    "Готово, новых матчей": "Done, new matches",
+    "Кнопка «Обновить»: загружает новые матчи и перезагружает данные": "Refresh button: loads new matches and reloads data",
+    "Загружаем статистику…": "Loading stats…", "Загружаем…": "Loading…",
+    "Анализирую матчи…": "Analysing matches…", "Анализирую…": "Analysing…", "Думаю…": "Thinking…",
+    "Повторить": "Retry", "К поиску": "Back to search", "Закрыть": "Close",
+    "Не получилось": "Something went wrong", "Не удалось загрузить": "Failed to load",
+    "Ошибка": "Error", "Неизвестная ошибка": "Unknown error", "Нет данных для графика": "No data for chart",
+    "Нет данных": "No data", "Игрок не найден": "Player not found", "Укажите ник игрока": "Enter a player nickname",
+    "Такого игрока нет на FACEIT. Проверьте ник: регистр не важен, но буквы и цифры должны совпадать":
+      "No such player on FACEIT. Check the nickname: case does not matter, but letters and digits must match",
+    "Неверные параметры фильтра": "Invalid filter parameters",
+    "Дата начала позже даты конца": "Start date is after end date",
+    "Сервер не отвечает. Проверьте, что uvicorn запущен": "Server is not responding. Make sure uvicorn is running",
+    "временно ограничил запросы. Подождите минуту и обновите страницу": "is rate limiting requests. Wait a minute and reload the page",
+    "Лимит запросов FACEIT, попробуйте через минуту": "FACEIT rate limit, try again in a minute",
+    "не найден на FACEIT": "not found on FACEIT", "Матч": "Match", "нет в базе": "is not in the database",
+    "Новый игрок загружается с FACEIT при первом открытии: импорт последних 100 матчей занимает до пары минут":
+      "A new player is loaded from FACEIT on first open: importing the last 100 matches takes up to a couple of minutes",
+    "Первая загрузка игрока: импорт последних 100 матчей занимает до пары минут":
+      "First player load: importing the last 100 matches takes up to a couple of minutes",
+    "никогда": "never", "только что": "just now", "мин назад": "min ago", "ч назад": "h ago", "дн назад": "d ago",
+    "сек": "s", "мин": "min",
+
+    // фильтры
+    "Всё время": "All time", "7 дней": "7 days", "30 дней": "30 days", "3 месяца": "3 months",
+    "6 месяцев": "6 months", "Год": "Year", "Свой период": "Custom", "Все": "All",
+    "Количество матчей": "Number of matches", "Период": "Period", "Карта": "Map", "Все карты": "All maps",
+    "Сбросить": "Reset", "ждём выбора дат": "waiting for dates", "все матчи": "all matches",
+    "последние": "last", "дней": "days", "месяца": "months", "месяцев": "months",
+    "С — по": "From — to", "Применить": "Apply",
+
+    // единицы и формы
+    "матчей": "matches", "матча": "matches", "матч": "match", "раундов": "rounds", "раунда": "rounds", "раунд": "round",
+    "игроков": "players", "игрока": "players", "побед": "wins", "убийств": "kills",
+    "за раунд": "per round", "за матч": "per match", "За раунд": "Per round", "За матч": "Per match",
+    "Побед": "Wins", "Поражений": "Losses", "Раундов": "Rounds", "Матчей": "Matches", "Матчей в базе": "Matches in DB",
+    "Победы": "Wins", "Поражения": "Losses", "Победа": "Win", "Поражение": "Loss",
+    "выше нормы": "above norm", "ниже нормы": "below norm", "в норме": "normal", "норма уровня": "level norm",
+    "Норма уровня": "Level norm", "выше": "above", "ниже": "below", "среднее": "average", "лучше": "better",
+    "из": "of", "по": "to", "с": "from", "С": "From", "и": "and", "или": "or", "в": "in", "на": "on", "у": "at",
+
+    // метрики
+    "Убийств за матч": "Kills per match", "Смертей за раунд": "Deaths per round", "Ассистов за раунд": "Assists per round",
+    "убийств за раунд": "kills per round", "Успешность entry": "Entry success", "Частота entry": "Entry rate",
+    "Первых убийств за раунд": "First kills per round", "Гранат за раунд": "Utility per round",
+    "Урон гранатами за раунд": "Utility damage per round", "Успешность гранат": "Utility success",
+    "Флешек за раунд": "Flashes per round", "Успешность флешек": "Flash success",
+    "Ослеплено за раунд": "Enemies flashed per round", "Доля AWP-убийств": "AWP kill share",
+    "Мультикиллы за раунд": "Multikills per round", "Мультикиллы": "Multikills",
+    "Клатчи 1v1 / 1v2": "Clutches 1v1 / 1v2", "Клатчи 1v1": "Clutches 1v1", "Клатчи 1v2": "Clutches 1v2", "Клатчи": "Clutches",
+    "Хедшоты": "Headshots", "Первые убийства / раунд": "First kills / round", "Первые убийства": "First kills",
+    "Ослеплено / раунд": "Flashed / round", "Ослеплено": "Flashed", "Флешек / раунд": "Flashes / round",
+    "Флешки / ослеплено": "Flashes / flashed", "Флешки": "Flashes", "Гранаты": "Utility",
+    "Успешные гранаты": "Successful utility", "Успешные флешки": "Successful flashes",
+    "Урон гранатами": "Utility damage", "Урон гранат / раунд": "Utility dmg / round", "Урон гранат": "Utility dmg",
+    "Убийства и смерти": "Kills and deaths", "Убийства: команда игрока": "Kills: player's team",
+    "Убийства: соперники": "Kills: opponents", "Убийства": "Kills", "Смерти": "Deaths",
+    "Успешность, %": "Success, %", "Основные показатели": "Key stats", "Показатель": "Stat", "Разница": "Difference",
+
+    // главная
+    "Статистика, которая показывает,": "Stats that show you",
+    "как поднять ELO": "how to raise your ELO",
+    "Дашборды по матчам, картам и периодам, сравнение с другом и разбор от ИИ-тренера: что у тебя получается и над чем работать":
+      "Dashboards by matches, maps and periods, comparison with a friend and an AI coach review: what you do well and what to work on",
+    "Введите ник на FACEIT": "Enter a FACEIT nickname", "Найти": "Find", "Игроки в базе": "Players in the database",
+    "Что умеет сайт": "What the site does", "Дашборд игрока": "Player dashboard",
+    "K/D, ADR, HS%, win rate, форма по матчам и карты. Фильтры по числу матчей, периоду и карте":
+      "K/D, ADR, HS%, win rate, form by match and maps. Filters by number of matches, period and map",
+    "История матчей": "Match history",
+    "Каждый матч со счётом, K-D-A, ADR, entry и клатчами. Сортировка и фильтр по результату":
+      "Every match with score, K-D-A, ADR, entries and clutches. Sorting and filter by result",
+    "Сильные и слабые стороны": "Strengths and weaknesses",
+    "Сравнение с нормой твоего уровня, роль в команде и какие карты брать или банить":
+      "Comparison with your level's norm, your role in the team and which maps to pick or ban",
+    "Два игрока на одном дашборде или один игрок в двух периодах": "Two players on one dashboard or one player across two periods",
+    "Задай вопрос ассистенту и открой разбор с рекомендациями на отдельной странице":
+      "Ask the assistant and open the review with recommendations on a separate page",
+    "Свежие данные": "Fresh data",
+    "Матчи подтягиваются с FACEIT автоматически. Кнопка «Обновить» загрузит новые игры":
+      "Matches are pulled from FACEIT automatically. The Refresh button loads new games",
+    "Данные: FACEIT Data API. Сайт не связан с FACEIT": "Data: FACEIT Data API. This site is not affiliated with FACEIT",
+    "Сначала введите ник игрока": "Enter a player nickname first",
+    "Пока пусто. Найдите первого игрока через поиск": "Nothing here yet. Find the first player via search",
+    "обновлён": "updated", "База недоступна": "Database unavailable",
+    "О проекте": "About", "Команда проекта": "Project team",
+    "Сайт сделан командой из двух человек. Код и другие наши проекты на GitHub":
+      "Built by a team of two. Our code and other projects are on GitHub",
+    "Автор проекта": "Project author", "Соавтор": "Co-author", "Профиль на GitHub": "GitHub profile",
+
+    // дашборд
+    "Профиль игрока": "Player profile", "Все матчи": "All matches", "Последние 10": "Last 10",
+    "Форма: K/D по матчам": "Form: K/D by match", "Среднее за 5 матчей": "5-match average", "Среднее за 5": "5-match avg",
+    "Победы и поражения": "Wins and losses", "Лучшая серия": "Best streak", "Серия": "Streak",
+    "Чем убивает": "Kills by weapon", "Пистолеты": "Pistols", "Винтовки и др": "Rifles etc", "Нож и Zeus": "Knife and Zeus",
+    "клатчи и гранаты": "clutches and utility", "по матчам": "by match", "по картам": "by map",
+    "пунктир — норма уровня": "dashed — level norm", "цвет — сравнение с нормой уровня": "colour — compared with level norm",
+    "Попробуйте другой период или карту": "Try another period or map", "Разбор от ИИ": "AI review",
+    "Распределение K/D": "K/D distribution", "Распределение ADR": "ADR distribution",
+    "Гистограмма: сколько матчей попало в каждый интервал значения": "Histogram: how many matches fall into each value range",
+    "Win rate по картам": "Win rate by map", "Сколько сыграно": "Matches played",
+    "Средний ADR по матчам": "ADR by match", "ADR по матчам": "ADR by match",
+    "Мультикиллы по типам": "Multikills by type", "Оружие": "Weapons",
+
+    // матчи
+    "Загружаем матчи…": "Loading matches…", "Матчей нет": "No matches", "Дата": "Date", "Счёт": "Score",
+    "Результат": "Result", "Назад": "Back", "Дальше": "Next", "Показано": "Shown",
+    "По выбранным фильтрам ничего не найдено": "Nothing found for the selected filters",
+    "Открыть матч на FACEIT": "Open match on FACEIT", "Открыть статистику матча": "Open match stats",
+    "ср. ADR": "avg ADR", "ср. HS": "avg HS", "ср. K/D": "avg K/D",
+
+    // карты
+    "Считаем статистику по картам…": "Calculating map stats…", "Статистика по картам": "Stats by map",
+    "Каждая карта": "Every map", "Среднее по всем картам": "Average across all maps",
+    "зелёный — 50% и выше": "green — 50% and above", "лучшая": "best", "худшая": "worst",
+    "Матчи на карте": "Matches on map", "Нет матчей по этому фильтру": "No matches for this filter",
+    "Выберите другой период": "Choose another period",
+    "Карты, где меньше 3 матчей, не участвуют в выборе лучшей и худшей":
+      "Maps with fewer than 3 matches are not used to pick the best and worst",
+
+    // матч
+    "Загружаем матч…": "Loading match…", "К матчам": "Back to matches", "Комната матча на FACEIT": "Match room on FACEIT",
+    "Составы": "Lineups", "Команда игрока": "Player's team", "Соперники": "Opponents", "соперники": "opponents",
+    "Соперник": "Opponent", "Тиммейт": "Teammate", "Команда": "Team", "команда": "team",
+    "Выберите игрока для анализа": "Choose a player to analyse", "Выбранный игрок": "Selected player", "Выбрать": "Select",
+    "Игрок, чей это матч": "The player whose match this is", "все 10 участников матча": "all 10 players of the match",
+    "нажмите на строку, чтобы выбрать игрока": "click a row to select a player",
+    "Матч против обычной игры": "This match vs usual game", "Этот матч": "This match", "Обычно (50 матчей)": "Usually (50 matches)",
+    "обычно» — среднее за последние 50 матчей": "usually» is the average over the last 50 matches", "обычно": "usually",
+    "Обычная игра выбранного игрока: последние 50 матчей. Новый игрок импортируется с FACEIT":
+      "Selected player's usual game: last 50 matches. A new player is imported from FACEIT",
+    "Загружаем историю": "Loading history", "с FACEIT, чтобы сравнить с обычной игрой": "from FACEIT to compare with the usual game",
+    "Историю загрузить не удалось": "Failed to load history", "в этом матче": "in this match",
+    "Сравнить с": "Compare with", "Разбор ИИ": "AI review", "1-я половина": "1st half", "2-я половина": "2nd half",
+    "половина": "half", "ник": "nick", "Овертайм": "Overtime",
+
+    // сильные стороны
+    "Ищем сильные и слабые стороны…": "Looking for strengths and weaknesses…", "Источник нормы": "Norm source",
+    "Нужно больше матчей по выбранному фильтру": "More matches are needed for the selected filter",
+    "Показатели против нормы уровня": "Stats vs level norm", "Получить план от ИИ": "Get a plan from AI",
+    "Роль и карты": "Role and maps", "Сравнить с другим игроком": "Compare with another player",
+    "Универсальный игрок": "All-round player",
+    "Явно сильных сторон выше нормы уровня не нашлось. Смотрите показатели ниже":
+      "No clear strengths above the level norm. See the stats below",
+    "Явной роли по статистике не видно: доля AWP-убийств и entry в пределах нормы":
+      "No clear role in the stats: AWP kill share and entries are within the norm",
+    "большой разрыв": "big gap", "игроки того же уровня в базе": "players of the same level in the database",
+    "норма (25–75%)": "norm (25–75%)", "относительно": "relative",
+    "фиксированные пороги для уровней 8–10": "fixed thresholds for levels 8–10", "Зоны роста": "Areas to improve",
+    "Брать": "Pick", "Банить": "Ban", "брать": "pick", "банить": "ban",
+
+    // правила (services/insights.py)
+    "Сильный entry-игрок": "Strong entry player",
+    "Часто открываешь раунд и выигрываешь первые дуэли. Держи эту роль, договаривайся с командой о трейдах за тобой":
+      "You often open rounds and win the first duels. Keep this role and agree with your team on trades behind you",
+    "Слишком рискованные выходы": "Too risky entries",
+    "Много пытаешься открыть раунд, но проигрываешь первую дуэль. Выходи после флешки тиммейта или в паре, чаще играй от трейда":
+      "You often try to open the round but lose the first duel. Go in after a teammate's flash or in a pair, play for trades more",
+    "Много урона без добиваний": "Lots of damage without kills",
+    "ADR высокий, а убийств за раунд мало: противников часто не добиваешь. Подтяни стрельбу и контроль отдачи, доигрывай раненых":
+      "High ADR but few kills per round: you often leave enemies alive. Work on shooting and recoil control, finish off the wounded",
+    "Низкий процент попаданий в голову": "Low headshot percentage",
+    "Работай над прицелом на уровне головы: тренировка префайров и кроссхейр-плейсмента на aim-картах":
+      "Work on head-level aim: practise prefires and crosshair placement on aim maps",
+    "Точный прицел": "Accurate aim",
+    "Высокий процент хедшотов: прицел на уровне головы поставлен хорошо": "High headshot percentage: your crosshair sits at head level",
+    "Мало используешь гранаты": "Not enough utility",
+    "Мало гранат за раунд и мало урона ими. Выучи 2–3 раскидки на каждую свою позицию и покупай полный набор, когда есть деньги":
+      "Few grenades per round and little damage with them. Learn 2–3 lineups for each of your positions and buy a full set when you have money",
+    "Сильные гранаты": "Strong utility",
+    "Наносишь много урона гранатами, хорошо используешь молотовы и HE": "You deal a lot of utility damage and use molotovs and HE well",
+    "Хорошая поддержка": "Good support",
+    "Много флешек и много ослеплённых врагов: ты хорошо помогаешь команде заходить":
+      "Many flashes and many blinded enemies: you help your team take sites",
+    "Флешки слепят своих или неэффективны": "Flashes blind teammates or are ineffective",
+    "Флешек бросаешь достаточно, но успешных мало. Проверь лайнапы, кидай поп-флешки и предупреждай команду":
+      "You throw enough flashes but few are successful. Check lineups, throw pop flashes and warn your team",
+    "Сильный клатчер": "Strong clutcher",
+    "Хорошо выигрываешь раунды в меньшинстве. Не спеши в клатчах, это работает":
+      "You win rounds while outnumbered. Take your time in clutches, it works",
+    "Проигрываешь клатчи": "Losing clutches",
+    "В клатчах результат ниже нормы. Используй время, звук и изоляцию дуэлей, не выходи на двоих сразу":
+      "Clutch results are below the norm. Use time, sound and isolated duels, do not fight two at once",
+    "Выигрываешь дуэли": "Winning duels", "K/D выше нормы для твоего уровня": "K/D is above the norm for your level",
+    "Часто умираешь": "Dying too often",
+    "K/D ниже нормы. Меньше пиков без информации, играй от позиции и трейдов":
+      "K/D is below the norm. Fewer peeks without info, play positions and trades",
+    "Высокий урон": "High damage",
+    "Средний урон за раунд выше нормы, ты стабильно влияешь на раунды": "Average damage per round is above the norm, you consistently impact rounds",
+    "Много мультикиллов": "Many multikills", "Часто берёшь несколько убийств за раунд": "You often get several kills in a round",
+    "Основная роль AWP": "Main AWPer",
+    "Большая доля убийств со снайперки: ты основной AWP команды": "Large share of sniper kills: you are the team's main AWPer",
+    "Нужно хотя бы 2 карты по": "Need at least 2 maps with", "Нужно хотя бы": "Need at least",
+    "матчей по выбранному фильтру": "matches for the selected filter",
+    "Сильные и слабые карты: лучше всего": "Strong and weak maps: best is", "хуже всего": "worst is",
+    "Бери": "Pick", "баннь": "ban",
+    "Результат по картам ровный, большого разрыва нет": "Results across maps are even, no big gap",
+    "Относительно слабее": "Relatively weaker",
+    "Явных проблем нет, но этот показатель у тебя ниже остальных относительно нормы уровня. С него проще всего начать рост":
+      "No obvious problems, but this stat is lower than the rest relative to your level norm. It is the easiest place to start improving",
+    "убийств за раунд (K/R)": "kills per round (K/R)", "частота entry": "entry rate", "успешность entry": "entry success",
+    "первых убийств за раунд": "first kills per round", "клатчи 1v1": "clutches 1v1", "клатчи 1v2": "clutches 1v2",
+    "гранат за раунд": "utility per round", "урон гранатами за раунд": "utility damage per round",
+    "успешность гранат": "utility success", "флешек за раунд": "flashes per round", "успешность флешек": "flash success",
+    "ослеплённых врагов за раунд": "enemies flashed per round", "доля убийств со снайперки": "sniper kill share",
+    "мультикиллы за раунд": "multikills per round",
+
+    // сравнение
+    "Два игрока": "Two players", "Два периода": "Two periods", "Игрок против игрока": "Player vs player",
+    "Игрок в двух периодах": "Player across two periods", "Игрок A": "Player A", "Игрок B": "Player B",
+    "Ник первого игрока": "First player's nickname", "Ник второго игрока": "Second player's nickname", "Ник игрока": "Player nickname",
+    "Введите два ника": "Enter two nicknames", "Введите ник": "Enter a nickname", "Выберите двух разных игроков": "Choose two different players",
+    "Сравнить": "Compare", "Поменять местами": "Swap",
+    "Оба игрока получат одинаковые фильтры: число матчей, период и карту":
+      "Both players get the same filters: number of matches, period and map",
+    "Сравним, как игрок играл в двух разных периодах": "Let's compare how a player played in two different periods",
+    "Период A (новый)": "Period A (new)", "Период B (старый)": "Period B (old)", "Период A": "Period A", "Период B": "Period B",
+    "дней против прошлых 30": "days vs previous 30", "дней против прошлых 7": "days vs previous 7",
+    "месяца против прошлых 3": "months vs previous 3", "против прошлых": "vs previous", "Полгода против прошлых полугода": "Half a year vs previous half",
+    "Сравниваем игроков…": "Comparing players…", "Сравниваем периоды…": "Comparing periods…",
+    "Начало периода позже конца": "Period start is after its end", "Не хватает матчей": "Not enough matches",
+    "Нет матчей в одном из периодов": "No matches in one of the periods", "нет матчей по выбранным фильтрам": "no matches for the selected filters",
+    "Выберите другие даты. Матчи в базе: с": "Choose other dates. Matches in the database: from",
+    "В цифрах": "In numbers", "Все показатели в цифрах": "All stats in numbers",
+    "Ключевые показатели цифрами: лучшее значение в зелёной плашке, худшее в красной":
+      "Key stats as numbers: the better value is in green, the worse in red",
+    "зелёный — лучше": "green — better", "Форма: K/D, среднее за 5 матчей": "Form: K/D, 5-match average",
+    "на общих картах": "on common maps", "Последний матч": "Last match", "последний матч": "last match",
+    "матчей назад": "matches ago", "матчей, период B": "matches, period B",
+    "В новом периоде результаты хуже: лучше только": "Results are worse in the new period: better only in",
+    "прогрессирует: в новом периоде лучше по": "is improving: better in the new period in",
+    "Игра на том же уровне": "Playing at the same level", "показателей из": "stats out of", "показателям из": "stats out of",
+    "п.п": "pp", "За раунд, сравнение": "Per round, comparison",
+
+    // ИИ
+    "ИИ-ассистент": "AI assistant", "Тренер по CS2 на основе вашей статистики": "CS2 coach based on your stats",
+    "Привет! Я разберу статистику игрока и подскажу, над чем работать": "Hi! I'll review the player's stats and suggest what to work on",
+    "Учитываю текущие фильтры страницы: число матчей, период и карту. Задайте вопрос или нажмите «Полный разбор»":
+      "I use the page's current filters: number of matches, period and map. Ask a question or press «Full review»",
+    "Спросите про свою игру…": "Ask about your game…", "Отправить": "Send", "Очистить чат": "Clear chat",
+    "Полный разбор моей игры": "Full review of my game", "Как поднять K/D": "How to raise K/D", "Как поднять K/D и ADR?": "How do I raise K/D and ADR?",
+    "Какие карты мне брать, а какие банить?": "Which maps should I pick and which should I ban?",
+    "Составь план тренировок на 10 матчей": "Make a training plan for 10 matches",
+    "Открыть инсайты и рекомендации": "Open insights and recommendations", "Открыть инсайты": "Open insights",
+    "Отчёт удалён из браузера": "Report removed from the browser",
+    "Пока показываю выводы по правилам для": "For now, showing rule-based conclusions for",
+    "ИИ сейчас недоступен": "AI is unavailable right now",
+    "ключ OpenAI истёк или недействителен. Обновите OPENAI": "the OpenAI key has expired or is invalid. Update OPENAI",
+    "ключ OpenAI не задан. Добавьте OPENAI": "the OpenAI key is not set. Add OPENAI",
+    "в файле .env и перезапустите сервер": "in the .env file and restart the server", "в файл .env": "to the .env file",
+    "закончилась квота или превышен лимит OpenAI. Попробуйте позже": "OpenAI quota exhausted or rate limit exceeded. Try again later",
+    "сервис временно недоступен": "the service is temporarily unavailable", "ответил ошибкой": "returned an error",
+    "пустой ответ": "empty response",
+    "Разборы от ИИ-тренера": "AI coach reviews", "Сохранённые разборы": "Saved reviews", "Все разборы": "All reviews",
+    "Разбор игрока": "Player review", "Разбор не найден": "Review not found", "Полный разбор": "Full review",
+    "Получить разбор": "Get review", "Спросить снова": "Ask again", "Ответ ИИ-тренера": "AI coach answer",
+    "Общая оценка ИИ": "AI overall score", "План на 10 матчей": "10-match plan", "Над чем работать": "What to work on",
+    "Рекомендации по правилам, когда ИИ недоступен": "Rule-based recommendations when AI is unavailable",
+    "Рекомендации по правилам": "Rule-based recommendations",
+    "Ниже рекомендации, собранные по правилам из статистики": "Below are rule-based recommendations built from the stats",
+    "Опирается только на цифры из вашей статистики": "Based only on the numbers from your stats",
+    "На основе сравнения с нормой уровня": "Based on comparison with the level norm",
+    "Все показатели против нормы": "All stats vs norm", "Выше нормы ничего не нашлось": "Nothing above the norm",
+    "Мало данных по картам": "Not enough map data", "Мало данных": "Not enough data",
+    "Задайте вопрос ассистенту: ответ можно открыть здесь с инсайтами и рекомендациями":
+      "Ask the assistant: the answer can be opened here with insights and recommendations",
+    "Разборы хранятся в браузере, где их создали": "Reviews are stored in the browser where they were created",
+    "Разборы хранятся в этом браузере": "Reviews are stored in this browser",
+    "Вопрос (необязательно)": "Question (optional)", "Вопрос": "Question", "Ник": "Nickname", "Игрок": "Player", "Роль": "Role",
+    "Например: почему я проигрываю на Ancient?": "For example: why do I lose on Ancient?",
+    "Пока пусто": "Nothing yet", "из кэша": "from cache", "по правилам": "rule-based", "главный фокус": "main focus",
+    "После 10 матчей открой «Сравнение → Два периода» и проверь, что изменилось":
+      "After 10 matches open «Compare → Two periods» and check what changed",
+    "ИИ-разбор": "AI review", "ИИ": "AI",
+    "Вопрос к ИИ, необязательно": "Question to AI, optional",
+
+    // заголовки вкладок
+    "Поиск игрока · FaceitStats": "Player search · FaceitStats", "Дашборд игрока · FaceitStats": "Player dashboard · FaceitStats",
+    "История матчей · FaceitStats": "Match history · FaceitStats",
+  };
+
+  const LANG = App.lang;
+  App.t = (s) => (LANG === "en" ? translate(String(s)) : String(s));
+  App.tExact = (s) => (LANG === "en" && EN[s]) || s;
+  if (LANG !== "en") return;
+
+  const CYR = /[А-Яа-яЁё]/;
+  const dict = new Map();
+  for (const [ru, en] of Object.entries(EN)) {
+    dict.set(ru, en);
+    const up = ru.charAt(0).toUpperCase() + ru.slice(1);
+    const low = ru.charAt(0).toLowerCase() + ru.slice(1);
+    if (!dict.has(up) && !(up in EN)) dict.set(up, en.charAt(0).toUpperCase() + en.slice(1));
+    if (!dict.has(low) && !(low in EN)) dict.set(low, en.charAt(0).toLowerCase() + en.slice(1));
+  }
+  const keys = [...dict.keys()].sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const RE = new RegExp(`(?<![А-Яа-яЁё])(?:${keys.join("|")})(?![А-Яа-яЁё])`, "g");
+
+  function translate(s) {
+    if (!CYR.test(s)) return s;
+    // «12 с» в счётчике ожидания — секунды, а не предлог
+    s = s.replace(/(\d) ?с(?![А-Яа-яЁё])/g, "$1 s");
+    return s.replace(RE, (m) => dict.get(m) ?? m);
+  }
+
+  const SKIP = "script,style,textarea,[data-no-i18n]";
+  const ATTRS = ["placeholder", "title", "aria-label", "data-tip"];
+
+  function walk(node) {
+    if (node.nodeType === 3) {
+      const p = node.parentElement;
+      if (p && !p.closest(SKIP) && CYR.test(node.nodeValue)) {
+        const t = translate(node.nodeValue);
+        if (t !== node.nodeValue) node.nodeValue = t;
+      }
+      return;
+    }
+    if (node.nodeType !== 1 || node.closest("[data-no-i18n]")) return;
+    for (const a of ATTRS) {
+      const v = node.getAttribute(a);
+      if (v && CYR.test(v)) node.setAttribute(a, translate(v));
+    }
+    if (/^(SCRIPT|STYLE|TEXTAREA)$/.test(node.tagName)) return;
+    for (const c of node.childNodes) walk(c);
+  }
+
+  document.documentElement.lang = "en";
+  walk(document.documentElement);
+  document.title = translate(document.title);
+
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") walk(m.target);
+      else m.addedNodes.forEach(walk);
+    }
+    if (CYR.test(document.title)) document.title = translate(document.title);
+  }).observe(document.documentElement, {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: ATTRS,
+  });
+
+  // всплывающие окна браузера тоже переводим
+  const nativeConfirm = window.confirm.bind(window);
+  window.confirm = (msg) => nativeConfirm(translate(String(msg)));
+})();

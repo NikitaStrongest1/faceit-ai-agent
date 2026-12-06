@@ -79,7 +79,7 @@
                 <div class="sub" style="font-size:14px">${r.error ? "На основе сравнения с нормой уровня." : "Опирается только на цифры из вашей статистики."}</div>
               </div>
             </div>
-            <div class="md">${App.md(App.prettyMaps(r.error ? ruleBasedPlan(ins) : r.advice))}</div>
+            <div class="md"${r.error ? "" : " data-no-i18n"}>${App.md(App.prettyMaps(r.error ? ruleBasedPlan(ins) : r.advice))}</div>
           </div>
         </div>
         <div class="stack" style="gap:16px">

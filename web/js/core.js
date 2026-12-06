@@ -4,6 +4,8 @@
   "use strict";
 
   const App = (window.App = {});
+  App.lang = localStorage.getItem("fa_lang") === "en" ? "en" : "ru";
+  const LOCALE = App.lang === "en" ? "en-US" : "ru-RU";
 
   // ---------- утилиты ----------
 
@@ -14,7 +16,7 @@
 
   function fmt(v, digits = 2) {
     if (!isNum(v)) return "—";
-    return v.toLocaleString("ru-RU", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return v.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   const pct = (v, digits = 1) => (isNum(v) ? fmt(v, digits) + "%" : "—");
@@ -25,7 +27,7 @@
     if (isNaN(d)) return "—";
     const opts = { day: "2-digit", month: "short", year: "numeric" };
     if (withTime) Object.assign(opts, { hour: "2-digit", minute: "2-digit" });
-    return d.toLocaleString("ru-RU", opts).replace(" г.", "");
+    return d.toLocaleString(LOCALE, opts).replace(" г.", "");
   }
 
   function timeAgo(v) {
@@ -174,7 +176,15 @@
         <form class="top-search" autocomplete="off">
           ${I.search}<input name="q" placeholder="Ник на FACEIT" aria-label="Поиск игрока">
         </form>
+        <div class="lang-switch" role="group" aria-label="Language">
+          ${["ru", "en"].map((l) => `<button type="button" data-lang="${l}" class="${App.lang === l ? "on" : ""}">${l.toUpperCase()}</button>`).join("")}
+        </div>
       </div>`;
+    header.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
+      if (b.dataset.lang === App.lang) return;
+      localStorage.setItem("fa_lang", b.dataset.lang);
+      location.reload();
+    }));
     header.querySelector(".top-search").addEventListener("submit", (e) => {
       e.preventDefault();
       App.goPlayer(e.target.q.value);
@@ -579,7 +589,7 @@
    * отчёт всё равно создаётся: в нём выводы по правилам и текст ошибки.
    */
   App.askAI = async function (nickname, question, f) {
-    const body = Object.assign(App.filterBody(f || {}), { question: question || null });
+    const body = Object.assign(App.filterBody(f || {}), { question: question || null, language: App.lang });
     const report = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       nickname,
@@ -656,7 +666,9 @@
       const div = document.createElement("div");
       if (item.role === "user") {
         div.className = "msg user";
-        div.textContent = item.text;
+        // свой текст пользователя не переводим, только готовые подсказки
+        div.setAttribute("data-no-i18n", "");
+        div.textContent = App.tExact ? App.tExact(item.text) : item.text;
       } else if (item.role === "bot") {
         const r = App.reports.get(item.reportId);
         div.className = "msg bot" + (item.error || (r && r.error) ? " err" : "");
@@ -676,7 +688,7 @@
             ${ins.maps && ins.maps.note ? `<p>${esc(App.prettyMaps(ins.maps.note))}</p>` : ""}</div>
             <div class="actions"><a class="btn btn-sm btn-primary" href="/ai?id=${r.id}">${I.open} Открыть инсайты</a></div>`;
         } else {
-          div.innerHTML = `<div class="md fade">${App.md(App.prettyMaps(r.advice))}</div>
+          div.innerHTML = `<div class="md fade" data-no-i18n>${App.md(App.prettyMaps(r.advice))}</div>
             <div class="actions"><a class="btn btn-sm btn-primary" href="/ai?id=${r.id}">${I.open} Открыть инсайты и рекомендации</a></div>`;
         }
       } else if (item.role === "typing") {
