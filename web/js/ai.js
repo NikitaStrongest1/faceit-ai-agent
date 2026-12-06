@@ -42,33 +42,107 @@
     return md;
   }
 
-  function renderReport(r) {
-    const ins = r.insights || {};
-    const score = App.parseScore(r.advice);
-    const m = ins.maps || {};
-    document.title = `ИИ-разбор ${r.nickname} · FaceitStats`;
-    root.innerHTML = `
-      <div class="page-title">
-        <div>
-          <div class="eyebrow">ИИ-инсайты</div>
-          <h1>Разбор игрока <a href="/player/${encodeURIComponent(r.nickname)}" style="color:var(--orange)">${esc(r.nickname)}</a></h1>
-          <div class="filter-chips" style="margin-top:10px">
-            <span class="chip orange">${esc(App.describeFilter(r.filter || {}))}</span>
-            <span class="chip">${esc(fmtDate(r.created, true))}</span>
-            ${r.model ? `<span class="chip">${esc(r.model)}${r.cached ? " · из кэша" : ""}</span>` : ""}
-          </div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn" data-again>${I.refresh} Спросить снова</button>
-          <a class="btn" href="/ai">Все разборы</a>
+  // ---------- наглядный разбор (структурированный ответ ИИ) ----------
+
+  /** Шкалы «показатель против нормы»: от центра вправо лучше нормы, влево хуже. */
+  function ratingBars(ratings) {
+    // 8 показателей, сильнее всего отклонённых от нормы
+    const rows = Object.entries(ratings || {})
+      .filter(([k]) => k !== "sniper_kill_share")
+      .sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score)).slice(0, 8)
+      .sort((a, b) => b[1].score - a[1].score);
+    if (!rows.length) return '<p class="muted" style="margin:0">Мало данных.</p>';
+    return `<div class="dev-bars">${rows.map(([k, r]) => {
+      const v = Math.max(-1.5, Math.min(1.5, r.score));
+      const w = (Math.abs(v) / 1.5) * 50;
+      const cls = r.level === "above" ? "good" : r.level === "below" ? "bad" : "norm";
+      const b = r.benchmark || {};
+      const tip = `Норма уровня: ${App.metricValue(k, b.p25)} – ${App.metricValue(k, b.p75)}`;
+      return `<div class="dev-row" title="${esc(tip)}">
+        <span class="name">${esc(App.metricLabel(k))}</span>
+        <div class="dev-track"><i class="mid"></i><i class="bar ${cls}" style="${v >= 0 ? "left:50%" : `left:${50 - w}%`};width:${Math.max(w, 1.5)}%"></i></div>
+        <span class="val ${cls}">${esc(App.metricValue(k, r.value))}</span></div>`;
+    }).join("")}</div>
+    <div class="dev-row dev-legend muted"><span></span><div><span>← хуже нормы</span><span>норма</span><span>лучше нормы →</span></div><span></span></div>`;
+  }
+
+  /** Win rate по картам: полоса до 100%, отметка 50%, брать/банить. */
+  function mapBars(maps, ai) {
+    const pick = new Set((ai && ai.pick) || []), ban = new Set((ai && ai.ban) || []);
+    const list = (maps || []).filter((m) => (m.matches || 0) >= 3)
+      .sort((a, b) => (b.matches || 0) - (a.matches || 0)).slice(0, 8);
+    if (!list.length) return '<p class="muted" style="margin:0">Мало данных по картам.</p>';
+    return `<div class="map-bars">${list.map((m) => {
+      const wr = m.win_rate || 0;
+      const tag = pick.has(m.map) ? '<span class="tag good">брать</span>' : ban.has(m.map) ? '<span class="tag bad">банить</span>' : "";
+      return `<div class="map-row">
+        <span class="name">${esc(mapName(m.map))} ${tag}</span>
+        <div class="wr-track"><i class="fill ${wr >= 50 ? "good" : "bad"}" style="width:${wr}%"></i><i class="half"></i></div>
+        <span class="val">${pct(wr, 0)} <small class="muted">· ${m.matches}</small></span></div>`;
+    }).join("")}</div>
+    ${ai && ai.note ? `<p class="sub" style="font-size:13px;margin:12px 0 0" data-no-i18n>${esc(App.prettyMaps(ai.note))}</p>` : ""}`;
+  }
+
+  function metricChip(ratings, metric) {
+    const r = (ratings || {})[metric];
+    if (!r) return "";
+    const cls = r.level === "above" ? "good" : r.level === "below" ? "bad" : "norm";
+    return `<span class="tag ${cls}">${esc(App.metricLabel(metric))}: ${esc(App.metricValue(metric, r.value))}</span>`;
+  }
+
+  function planList(r) {
+    const done = new Set(r.done || []);
+    return `<div class="plan">${(r.report.plan || []).map((p, i) => `
+      <label class="plan-item${done.has(i) ? " done" : ""}"><input type="checkbox" data-plan="${i}"${done.has(i) ? " checked" : ""}>
+        <span data-no-i18n>${esc(p)}</span></label>`).join("")}</div>`;
+  }
+
+  function visualReport(r) {
+    const rep = r.report, ins = r.insights || {}, ratings = ins.ratings || {};
+    const score = typeof rep.score === "number" ? Math.max(0, Math.min(10, rep.score)) : null;
+    return `
+      <div class="card ai-hero">
+        ${score != null ? scoreRing(score) : ""}
+        <div class="ai-hero-text">
+          <div class="eyebrow">Вердикт ИИ-тренера</div>
+          <div class="verdict" data-no-i18n>${esc(rep.verdict || "")}</div>
+          ${rep.answer ? `<div class="answer" data-no-i18n>${esc(rep.answer)}</div>` : ""}
         </div>
       </div>
 
-      ${r.question ? `<div class="card" style="margin-bottom:16px"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.1em;font-weight:700">Вопрос</div><div style="font-size:17px;margin-top:4px">${esc(r.question)}</div></div>` : ""}
+      <div class="grid grid-2 section">
+        <div class="card">
+          <div class="card-head"><h2 style="color:var(--good)">▲ Сильные стороны</h2></div>
+          <div class="stack">${(rep.strengths || []).map((s) => `
+            <div class="insight strength"><h3 data-no-i18n>${esc(s.title)}</h3>
+              <p data-no-i18n>${esc(s.note)}</p>
+              <div class="metrics">${metricChip(ratings, s.metric)}</div></div>`).join("") || '<p class="muted" style="margin:0">Выше нормы ничего не нашлось.</p>'}</div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 style="color:var(--bad)">▼ Зоны роста</h2></div>
+          <div class="stack">${(rep.weaknesses || []).map((w) => `
+            <div class="insight weakness"><h3 data-no-i18n>${esc(w.title)}</h3>
+              <p data-no-i18n>${esc(w.problem)}</p>
+              <ul class="tips" data-no-i18n>${(w.tips || []).slice(0, 2).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+              <div class="metrics">${metricChip(ratings, w.metric)}</div></div>`).join("")}</div>
+        </div>
+      </div>
 
-      ${r.error ? `<div class="notice" style="margin-bottom:16px">${I.warn}<div><b>ИИ сейчас недоступен:</b> ${esc(r.error)}
-        Ниже рекомендации, собранные по правилам из статистики.</div></div>` : ""}
+      <div class="grid grid-2 section">
+        <div class="card"><div class="card-head"><h2>Показатели против нормы</h2></div>${ratingBars(ratings)}</div>
+        <div class="card"><div class="card-head"><h2>Карты: процент побед</h2></div>${mapBars(r.map_stats, rep.maps)}</div>
+      </div>
 
+      <div class="section">${App.trainingBlock(ins.training, rep.training)}</div>
+
+      <div class="card section">
+        <div class="card-head"><h2>План на 10 матчей</h2><span class="muted" style="font-size:13px">отмечай, что сделал</span></div>
+        ${planList(r)}
+      </div>`;
+  }
+
+  function classicReport(r, ins, m, score) {
+    return `
       <div class="grid grid-3">
         <div class="span-2 stack" style="gap:16px">
           <div class="report-section">
@@ -103,6 +177,47 @@
           <a class="btn" href="/player/${encodeURIComponent(r.nickname)}/insights${App.filterQuery(r.filter || {})}">${I.target} Все показатели против нормы</a>
         </div>
       </div>`;
+  }
+
+  function renderReport(r) {
+    const ins = r.insights || {};
+    const score = App.parseScore(r.advice);
+    const m = ins.maps || {};
+    document.title = `ИИ-разбор ${r.nickname} · FaceitStats`;
+    root.innerHTML = `
+      <div class="page-title">
+        <div>
+          <div class="eyebrow">ИИ-инсайты</div>
+          <h1>Разбор игрока <a href="/player/${encodeURIComponent(r.nickname)}" style="color:var(--orange)">${esc(r.nickname)}</a></h1>
+          <div class="filter-chips" style="margin-top:10px">
+            <span class="chip orange">${esc(App.describeFilter(r.filter || {}))}</span>
+            <span class="chip">${esc(fmtDate(r.created, true))}</span>
+            ${r.model ? `<span class="chip">${esc(r.model)}${r.cached ? " · из кэша" : ""}</span>` : ""}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" data-again>${I.refresh} Спросить снова</button>
+          <a class="btn" href="/ai">Все разборы</a>
+        </div>
+      </div>
+
+      ${r.question ? `<div class="card" style="margin-bottom:16px"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.1em;font-weight:700">Вопрос</div><div style="font-size:17px;margin-top:4px">${esc(r.question)}</div></div>` : ""}
+
+      ${r.report ? visualReport(r) : ""}
+
+      ${r.report ? "" : r.error ? `<div class="notice" style="margin-bottom:16px">${I.warn}<div><b>ИИ сейчас недоступен:</b> ${esc(r.error)}
+        Ниже рекомендации, собранные по правилам из статистики.</div></div>` : ""}
+
+      ${r.report ? "" : classicReport(r, ins, m, score)}`;
+
+    root.querySelectorAll("[data-plan]").forEach((box) => box.addEventListener("change", () => {
+      const done = new Set(r.done || []);
+      const i = Number(box.dataset.plan);
+      if (box.checked) done.add(i); else done.delete(i);
+      r.done = [...done];
+      box.closest(".plan-item").classList.toggle("done", box.checked);
+      App.reports.save(r);
+    }));
 
     root.querySelector("[data-again]").addEventListener("click", async (e) => {
       const btn = e.currentTarget;

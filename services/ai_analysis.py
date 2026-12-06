@@ -23,7 +23,7 @@ load_dotenv(BASE_DIR / ".env", override=True)
 DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_REASONING_EFFORT = "low"
 CACHE_HOURS = 24
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 MAX_TOOL_ROUNDS = 4
 
 
@@ -61,14 +61,17 @@ USER_TEMPLATE = """Данные игрока {nickname} (фильтр: {filter})
 {training}
 
 {question_block}
-Структура ответа:
-1. Общая оценка от 1 до 10 и одна фраза почему.
-2. Три сильные стороны с цифрами.
-3. Три главные зоны роста, по каждой: что не так (цифра) и 2–3 конкретных упражнения или привычки.
-4. Карты: какие брать, какие банить и почему.
-5. Тренировка на Cybershoke: для каждого слабого места из списка выше какой режим
-   или категорию карт мастерской взять, сколько минут и на что смотреть.
-6. План на ближайшие 10 матчей в 3–5 пунктах."""
+Ответ коротким JSON по схеме, сайт сам нарисует графики:
+- score: оценка от 1 до 10; verdict: одна фраза до 20 слов, почему такая оценка.
+- answer: если есть вопрос, ответ на него в 1–3 коротких предложениях с цифрами, иначе пусто.
+- strengths: до 3 сильных сторон: title (2–4 слова), metric (ключ показателя из статистики,
+  например kd, или пусто), note (до 12 слов с цифрой).
+- weaknesses: до 3 зон роста: title, metric, problem (до 12 слов с цифрой),
+  tips: 1–2 совета, каждый до 15 слов.
+- maps: pick и ban (ключи карт, например de_mirage), note до 15 слов.
+- training: для слабых мест из списка Cybershoke выше: category (ключ категории),
+  minutes (сколько минут за подход), focus (на что смотреть, до 12 слов).
+- plan: 3–5 пунктов на 10 матчей, каждый до 12 слов."""
 
 
 STAT_KEYS = (
@@ -143,7 +146,59 @@ def _cache_set(key, response):
         )
 
 
-def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False):
+def _short_list(item, max_items):
+    return {"type": "array", "items": item, "maxItems": max_items}
+
+
+def _obj(**props):
+    return {"type": "object", "properties": props, "required": list(props),
+            "additionalProperties": False}
+
+
+STR = {"type": "string"}
+
+# Структурированный ответ: по нему сайт рисует оценку, шкалы, карточки и чеклист
+REPORT_SCHEMA = _obj(
+    score={"type": "number"},
+    verdict=STR,
+    answer=STR,
+    strengths=_short_list(_obj(title=STR, metric=STR, note=STR), 3),
+    weaknesses=_short_list(_obj(title=STR, metric=STR, problem=STR, tips=_short_list(STR, 2)), 3),
+    maps=_obj(pick=_short_list(STR, 2), ban=_short_list(STR, 2), note=STR),
+    training=_short_list(_obj(
+        category={"type": "string", "enum": ["duels", "pistols", "utility", "clutch", "entry"]},
+        minutes={"type": "integer"}, focus=STR), 3),
+    plan=_short_list(STR, 5),
+)
+
+
+def report_to_markdown(report, language="ru"):
+    """Короткий текст из JSON-ответа: для чата и старых страниц."""
+
+    en = language == "en"
+    lines = [f"**{report.get('score')}/10.** {report.get('verdict', '')}"]
+    if report.get("answer"):
+        lines += ["", report["answer"]]
+    if report.get("weaknesses"):
+        lines += ["", "**" + ("Growth areas" if en else "Зоны роста") + "**"]
+        for w in report["weaknesses"]:
+            tips = " ".join(w.get("tips") or [])
+            lines.append(f"- **{w.get('title')}**: {w.get('problem')} {tips}".rstrip())
+    if report.get("plan"):
+        lines += ["", "**" + ("Plan for 10 matches" if en else "План на 10 матчей") + "**"]
+        lines += [f"{i}. {item}" for i, item in enumerate(report["plan"], 1)]
+    return "\n".join(lines)
+
+
+def _parse_report(text):
+    try:
+        report = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return report if isinstance(report, dict) and "verdict" in report else None
+
+
+def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False, schema=None):
     """Запрос к Responses API. С tools=True ИИ может сам вызывать функции из ai_tools."""
 
     api_key = os.getenv("OPENAI_API_KEY")
@@ -156,6 +211,9 @@ def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False):
     effort = os.getenv("OPENAI_REASONING_EFFORT", DEFAULT_REASONING_EFFORT)
     if effort:
         extra["reasoning"] = {"effort": effort}
+    if schema:
+        extra["text"] = {"format": {"type": "json_schema", "name": "report",
+                                    "schema": schema, "strict": True}}
     if tools:
         from services.ai_tools import tool_definitions
         extra["tools"] = tool_definitions()
@@ -185,7 +243,7 @@ def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False):
 
 
 def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, language="ru"):
-    """Советы ИИ. Возвращает dict с текстом и признаком кэша.
+    """Советы ИИ. Возвращает dict: report (JSON для графиков), advice (короткий текст), кэш.
 
     Если есть вопрос, ИИ может вызывать функции (другие периоды, матчи, карты).
     """
@@ -194,17 +252,25 @@ def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, lan
     prompt = build_prompt(stats, insights, map_stats, question, language)
     key = _cache_key(model, prompt)
 
-    if use_cache:
-        cached = _cache_get(key)
-        if cached:
-            return {"model": model, "cached": True, "created_at": cached[1], "advice": cached[0]}
+    cached = _cache_get(key) if use_cache else None
+    if cached:
+        text, created_at = cached[0], cached[1]
+    else:
+        instructions = SYSTEM_PROMPT
+        if language == "en":
+            instructions = SYSTEM_PROMPT.replace("Отвечай на русском языке.", "Answer in English.")
+        text = _call_openai(model, prompt, instructions, tools=bool(question), schema=REPORT_SCHEMA)
+        created_at = None
+        _cache_set(key, text)
 
-    instructions = SYSTEM_PROMPT
-    if language == "en":
-        instructions = SYSTEM_PROMPT.replace("Отвечай на русском языке.", "Answer in English.")
-    text = _call_openai(model, prompt, instructions, tools=bool(question))
-    _cache_set(key, text)
-    return {"model": model, "cached": False, "created_at": None, "advice": text}
+    report = _parse_report(text)
+    return {
+        "model": model,
+        "cached": bool(cached),
+        "created_at": created_at,
+        "report": report,
+        "advice": report_to_markdown(report, language) if report else text,
+    }
 
 
 def analyze_player(stats):

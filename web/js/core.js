@@ -601,13 +601,16 @@
     try {
       const data = await api(`/api/players/${encodeURIComponent(nickname)}/ai-advice`, { method: "POST", body });
       Object.assign(report, {
-        advice: data.advice, model: data.model, cached: data.cached,
-        insights: data.insights,
+        advice: data.advice, report: data.report, model: data.model, cached: data.cached,
+        insights: data.insights, map_stats: data.map_stats,
       });
     } catch (e) {
       if (e.code !== "ai_unavailable") throw e;
       report.error = aiErrorText(e);
-      report.insights = await api(`/api/players/${encodeURIComponent(nickname)}/insights${App.filterQuery(f || {})}`);
+      [report.insights, report.map_stats] = await Promise.all([
+        api(`/api/players/${encodeURIComponent(nickname)}/insights${App.filterQuery(f || {})}`),
+        api(`/api/players/${encodeURIComponent(nickname)}/maps${App.filterQuery(f || {})}`).catch(() => []),
+      ]);
     }
     return App.reports.save(report);
   };
@@ -1127,8 +1130,10 @@
   }
 
   /** Блок «Что тренировать на Cybershoke» по training из /insights. */
-  App.trainingBlock = function (training) {
+  App.trainingBlock = function (training, aiTraining) {
     const focuses = (training && training.focuses) || [];
+    const ai = {};
+    (aiTraining || []).forEach((t) => { (ai[t.category] = ai[t.category] || []).push(t); });
     if (!focuses.length) return "";
     return `<div class="card train">
       <div class="card-head"><h2>${I.target} Что тренировать на Cybershoke</h2></div>
@@ -1141,6 +1146,7 @@
             ${(f.reasons || []).map((r) => `<span class="tag norm">${esc(App.metricLabel(r.metric))}: ${esc(App.metricValue(r.metric, r.value))} · норма от ${esc(App.metricValue(r.metric, r.p25))}</span>`).join("")}
           </div>
           <p class="sub" style="margin:6px 0 12px;font-size:14px" data-no-i18n>${esc(App.tr(f.goal))}</p>
+          ${(ai[f.category] || []).map((t) => `<div class="train-ai"><span class="tag orange">${esc(t.minutes)} мин</span><span data-no-i18n>${esc(t.focus)}</span></div>`).join("")}
           <div class="train-grid">${(f.items || []).map((i) => trainCard(i, f.category)).join("")}</div>
           ${(f.nade_maps || []).length ? `<div class="filter-chips" style="margin-top:12px">
             <span class="muted" style="font-size:13px">Раскидки для твоих карт:</span>

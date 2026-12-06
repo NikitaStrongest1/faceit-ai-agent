@@ -251,7 +251,7 @@ def ai_advice(nickname: str, body: AdviceRequest | None = None):
     insights = build_insights(player_stats_data, _benchmarks_for(nickname), maps)
     advice = get_ai_advice(player_stats_data, insights, maps, body.question, body.use_cache,
                            body.language)
-    return _json({"filter": flt.describe(), "insights": insights, **advice})
+    return _json({"filter": flt.describe(), "insights": insights, "map_stats": maps, **advice})
 
 
 @app.get("/api/matches/{match_id}")

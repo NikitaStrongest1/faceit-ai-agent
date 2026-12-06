@@ -94,3 +94,37 @@ def test_tool_definitions_and_errors(monkeypatch):
     monkeypatch.setattr(ai_tools.stats, "get_stats", missing)
     assert "error" in json.loads(ai_tools.run_tool("get_player_stats", '{"nickname": "x"}'))
     assert "error" in json.loads(ai_tools.run_tool("nope", "{}"))
+
+
+def test_structured_report(monkeypatch):
+    from services import ai_analysis
+
+    report = {
+        "score": 7, "verdict": "Хорошо", "answer": "", "strengths": [],
+        "weaknesses": [{"title": "Клатчи", "metric": "clutch_1v1_win_rate",
+                        "problem": "36%", "tips": ["Меняй позицию"]}],
+        "maps": {"pick": ["de_mirage"], "ban": [], "note": ""},
+        "training": [{"category": "clutch", "minutes": 15, "focus": "тайминги"}],
+        "plan": ["Играть Mirage"],
+    }
+    seen = {}
+
+    def fake_call(model, prompt, instructions, tools=False, schema=None):
+        seen["schema"] = schema
+        return json.dumps(report, ensure_ascii=False)
+
+    monkeypatch.setattr(ai_analysis, "_call_openai", fake_call)
+    monkeypatch.setattr(ai_analysis, "_cache_set", lambda key, text: None)
+    result = ai_analysis.get_ai_advice({"filter": {}}, {}, [], use_cache=False)
+    assert seen["schema"] is ai_analysis.REPORT_SCHEMA
+    assert result["report"]["score"] == 7
+    assert result["advice"].startswith("**7/10.** Хорошо")
+    assert "1. Играть Mirage" in result["advice"]
+
+
+def test_old_text_cache_still_works(monkeypatch):
+    from services import ai_analysis
+
+    monkeypatch.setattr(ai_analysis, "_cache_get", lambda key: ("просто текст", None))
+    result = ai_analysis.get_ai_advice({"filter": {}}, {}, [])
+    assert result["report"] is None and result["advice"] == "просто текст"

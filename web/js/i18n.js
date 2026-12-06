@@ -290,6 +290,13 @@
     "ИИ-разбор": "AI review", "ИИ": "AI",
     "Вопрос к ИИ, необязательно": "Question to AI, optional",
 
+    // наглядный разбор ИИ
+    "Вердикт ИИ-тренера": "AI coach verdict", "Показатели против нормы": "Stats vs level norm",
+    "Карты: процент побед": "Maps: win rate", "План на 10 матчей": "Plan for 10 matches",
+    "отмечай, что сделал": "tick off what you did", "← хуже нормы": "← below norm",
+    "лучше нормы →": "above norm →", "Мало данных по картам.": "Not enough map data.",
+    "Норма уровня:": "Level norm:", "норма": "norm",
+
     // тренировки на Cybershoke и раскидки
     "Что тренировать на Cybershoke": "What to train on Cybershoke",
     "Режим Cybershoke": "Cybershoke mode", "Карта мастерской": "Workshop map", "Гайд на сайте": "Site guide",
