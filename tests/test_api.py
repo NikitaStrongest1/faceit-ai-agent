@@ -184,3 +184,10 @@ def test_build_prompt_english():
     stats = {"filter": {"nickname": "tester"}}
     assert build_prompt(stats, {}, [], language="en").startswith("Answer in English")
     assert not build_prompt(stats, {}, []).startswith("Answer in English")
+
+
+def test_pages_bust_static_cache(client):
+    r = client.get("/player/tester/insights")
+    assert '/static/js/core.js?v=' in r.text
+    assert '/static/css/app.css?v=' in r.text
+    assert client.get("/static/js/core.js").headers["cache-control"] == "no-cache"

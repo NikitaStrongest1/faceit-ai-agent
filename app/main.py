@@ -5,6 +5,7 @@
 """
 
 import os
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -284,8 +285,29 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 
 
+def _static_version():
+    """Версия статики по времени изменения файлов: после правки JS/CSS браузер
+    получает новый адрес и не берёт старый файл из кэша."""
+
+    newest = max(f.stat().st_mtime_ns for f in WEB_DIR.rglob("*") if f.suffix in (".js", ".css"))
+    return format(newest // 1_000_000, "x")
+
+
 def _page(name):
-    return FileResponse(WEB_DIR / f"{name}.html", headers={"Cache-Control": "no-cache"})
+    html = (WEB_DIR / f"{name}.html").read_text("utf-8")
+    version = _static_version()
+    html = re.sub(r'((?:src|href)="/static/[^"?]+)"', lambda m: f'{m.group(1)}?v={version}"', html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.middleware("http")
+async def _static_revalidate(request: Request, call_next):
+    """Статику браузер каждый раз проверяет (ETag), а не держит старую копию."""
+
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/", include_in_schema=False)
