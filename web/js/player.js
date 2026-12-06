@@ -84,49 +84,37 @@
     const st = streaks(matches);
     const last10 = matches.slice(0, 10);
     const w10 = last10.filter((m) => m.win).length;
+    const bm = (bench && bench.metrics) || {};
     const b = (k) => App.benchTag(bench, k, s[k]);
-    const normOf = (k) => bench && bench.metrics[k] ? `норма ${fmt(bench.metrics[k].avg, 2)}` : "";
-
-    const mk = s.multikills || {};
-    const mkMax = Math.max(1, ...["2k", "3k", "4k", "5k"].map((k) => mk[k] || 0));
-
-    const ranked = maps.filter((m) => m.matches >= 3 && isNum(m.win_rate));
-    const best = ranked.length > 1 ? ranked.reduce((a, c) => (c.win_rate > a.win_rate ? c : a)) : null;
-    const worst = ranked.length > 1 ? ranked.reduce((a, c) => (c.win_rate < a.win_rate ? c : a)) : null;
+    const lvl = (k, v) => {
+      const x = bm[k];
+      if (!x || !isNum(v)) return "";
+      return v > x.p75 ? "good" : v < x.p25 ? "bad" : "";
+    };
+    const q = App.filterQuery(filters);
+    const P = `/player/${encodeURIComponent(nick)}`;
 
     host.innerHTML = `
       <div class="grid grid-6">
-        ${kpi("Матчи", fmt(s.matches, 0), `<span class="tag good">${s.wins} W</span><span class="tag bad">${s.losses} L</span>`)}
-        ${kpi("Win rate", pct(s.win_rate), b("win_rate") || normOf("win_rate"))}
-        ${kpi("K/D", fmt(s.kd), b("kd") + `<span class="muted">${normOf("kd")}</span>`)}
-        ${kpi("ADR", fmt(s.adr, 1), b("adr") + `<span class="muted">${normOf("adr")}</span>`)}
+        ${kpi("Матчи", fmt(s.matches, 0), `${App.pill(s.wins + " W", "good")} ${App.pill(s.losses + " L", "bad")}`)}
+        ${kpi("Win rate", pct(s.win_rate), b("win_rate"))}
+        ${kpi("K/D", fmt(s.kd), b("kd"))}
+        ${kpi("ADR", fmt(s.adr, 1), b("adr"))}
         ${kpi("HS%", pct(s.hs_percent), b("hs_percent"))}
         ${kpi("K/R", fmt(s.kr), b("kr"))}
       </div>
 
       <div class="grid grid-3 section">
+        <div class="card">
+          <div class="card-head"><h2>Профиль игрока</h2><span class="hint">пунктир — норма уровня</span></div>
+          <div id="ch-radar"></div>
+        </div>
         <div class="card span-2">
           <div class="card-head"><h2>Форма: K/D по матчам</h2>
             ${App.legend([["#ff5500", "Среднее за 5 матчей"], ["#ff5500", "За матч", true]])}</div>
           <div class="chart" id="ch-kd"></div>
-          <div style="margin-top:14px">
-            <div class="hint muted" style="font-size:12px;margin-bottom:6px">Результаты, от старых к новым (последние ${Math.min(60, chrono.length)})</div>
-            <div class="strip">${chrono.slice(-60).map((m) =>
-              `<i class="${m.win ? "w" : "l"}" title="${esc(fmtDate(m.finished_at))} · ${esc(mapName(m.map))} · ${m.player_score}:${m.opponent_score}"></i>`).join("")}</div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>Итоги</h2></div>
-          <dl class="stat-list">
-            <dt>Текущая серия</dt><dd>${st.cur ? `<span class="tag ${st.curType ? "good" : "bad"}">${st.cur} ${st.curType ? "побед" : "поражений"}</span>` : "—"}</dd>
-            <dt>Лучшая серия побед</dt><dd>${st.best}</dd>
-            <dt>Последние 10</dt><dd>${w10} W · ${last10.length - w10} L</dd>
-            <dt>Убийств за матч</dt><dd>${fmt(s.kills_per_match, 1)}</dd>
-            <dt>K / D / A</dt><dd>${fmt(s.kills, 0)} / ${fmt(s.deaths, 0)} / ${fmt(s.assists, 0)}</dd>
-            <dt>MVP за матч</dt><dd>${fmt(s.mvps_per_match)}</dd>
-            <dt>Раундов</dt><dd>${fmt(s.rounds, 0)}</dd>
-            <dt>Период</dt><dd style="font-weight:600">${fmtDate(s.first_match_at)} — ${fmtDate(s.last_match_at)}</dd>
-          </dl>
+          <div style="margin-top:12px" class="strip">${chrono.slice(-60).map((m) =>
+            `<i class="${m.win ? "w" : "l"}" title="${esc(fmtDate(m.finished_at))} · ${esc(mapName(m.map))} · ${m.player_score}:${m.opponent_score}"></i>`).join("")}</div>
         </div>
       </div>
 
@@ -137,83 +125,91 @@
           <div class="chart" id="ch-adr"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Мультикиллы</h2><span class="hint">${fmt(s.multikills_per_round, 3)} за раунд</span></div>
-          ${["2k", "3k", "4k", "5k"].map((k) => `
-            <div class="bar-row"><span class="name">${k.toUpperCase()}</span>
-              <div class="bar"><i style="width:${((mk[k] || 0) / mkMax) * 100}%"></i></div>
-              <span class="val">${fmt(mk[k] || 0, 0)}</span></div>`).join("")}
+          <div class="card-head"><h2>Победы и поражения</h2></div>
+          <div id="ch-wl"></div>
+          <div class="mini-stats" style="margin-top:14px">
+            <div><div class="l">Серия</div><div class="v">${st.cur ? App.pill(st.cur + (st.curType ? " W" : " L"), st.curType ? "good" : "bad") : "—"}</div></div>
+            <div><div class="l">Лучшая серия</div><div class="v">${App.pill(st.best + " W", "good")}</div></div>
+            <div><div class="l">Последние 10</div><div class="v">${App.pillBy(`${w10}–${last10.length - w10}`, w10, last10.length / 2)}</div></div>
+          </div>
         </div>
       </div>
 
-      <section class="section">
-        <div class="card-head"><h2>Карты</h2><span class="hint muted">лучшая и худшая — среди карт с 3+ матчами</span></div>
-        <div class="map-grid">
-          ${maps.map((m) => `
-            <div class="map-card ${m === best ? "best" : ""} ${m === worst ? "worst" : ""}">
-              ${m === best ? '<span class="tag good badge">лучшая</span>' : ""}
-              ${m === worst ? '<span class="tag bad badge">худшая</span>' : ""}
-              <div class="mn">${esc(mapName(m.map))}</div>
-              <div class="mm">${m.matches} матчей · ${m.wins}W ${m.losses}L</div>
-              <div class="wr">${pct(m.win_rate)}</div>
-              <div class="bar"><i style="width:${m.win_rate || 0}%"></i></div>
-              <div class="row3"><span>K/D<b>${fmt(m.kd)}</b></span><span>ADR<b>${fmt(m.adr, 1)}</b></span><span>HS<b>${pct(m.hs_percent, 0)}</b></span></div>
-            </div>`).join("")}
-        </div>
-      </section>
-
       <div class="grid grid-3 section">
         <div class="card">
-          <div class="card-head"><h2>Entry и клатчи</h2></div>
-          <dl class="stat-list">
-            <dt>Попыток entry за раунд</dt><dd>${fmt(s.entry_rate, 3)} ${b("entry_rate")}</dd>
-            <dt>Успешность entry</dt><dd>${pct(s.entry_win_rate)} ${b("entry_win_rate")}</dd>
-            <dt>Первых убийств за раунд</dt><dd>${fmt(s.first_kills_per_round, 3)}</dd>
-            <dt>Клатчи 1v1</dt><dd>${fmt(s.clutch_1v1?.wins, 0)}/${fmt(s.clutch_1v1?.count, 0)} · ${pct(s.clutch_1v1_win_rate, 0)}</dd>
-            <dt>Клатчи 1v2</dt><dd>${fmt(s.clutch_1v2?.wins, 0)}/${fmt(s.clutch_1v2?.count, 0)} · ${pct(s.clutch_1v2_win_rate, 0)}</dd>
-            <dt>Убийств в клатчах</dt><dd>${fmt(s.clutch_kills, 0)}</dd>
-          </dl>
+          <div class="card-head"><h2>Распределение K/D</h2><span class="hint">матчей</span></div>
+          <div id="ch-kd-hist"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Гранаты и флешки</h2></div>
-          <dl class="stat-list">
-            <dt>Гранат за раунд</dt><dd>${fmt(s.utility_per_round, 3)} ${b("utility_per_round")}</dd>
-            <dt>Урон гранатами за раунд</dt><dd>${fmt(s.utility_damage_per_round)} ${b("utility_damage_per_round")}</dd>
-            <dt>Успешность гранат</dt><dd>${pct(s.utility_success_rate)}</dd>
-            <dt>Флешек за раунд</dt><dd>${fmt(s.flashes_per_round, 3)} ${b("flashes_per_round")}</dd>
-            <dt>Успешность флешек</dt><dd>${pct(s.flash_success_rate)}</dd>
-            <dt>Ослеплено врагов за раунд</dt><dd>${fmt(s.enemies_flashed_per_round, 3)}</dd>
-          </dl>
+          <div class="card-head"><h2>Распределение ADR</h2><span class="hint">матчей</span></div>
+          <div id="ch-adr-hist"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Оружие</h2></div>
-          <dl class="stat-list">
-            <dt>Убийств с AWP</dt><dd>${fmt(s.sniper_kills, 0)}</dd>
-            <dt>Доля AWP-убийств</dt><dd>${pct(s.sniper_kill_share)}</dd>
-            <dt>Убийств с пистолета</dt><dd>${fmt(s.pistol_kills, 0)}</dd>
-            <dt>Убийств ножом</dt><dd>${fmt(s.knife_kills, 0)}</dd>
-            <dt>Убийств Zeus</dt><dd>${fmt(s.zeus_kills, 0)}</dd>
-            <dt>Ассистов за раунд</dt><dd>${fmt(s.assists_per_round)}</dd>
-          </dl>
+          <div class="card-head"><h2>Мультикиллы</h2><span class="hint">${fmt(s.multikills_per_round, 3)} за раунд</span></div>
+          <div id="ch-mk"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-3 section">
+        <div class="card span-2">
+          <div class="card-head"><h2>Win rate по картам</h2><a class="btn btn-sm" href="${P}/maps${q}">Все карты →</a></div>
+          <div id="ch-maps"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Чем убивает</h2></div>
+          <div id="ch-weapons"></div>
+        </div>
+      </div>
+
+      <div class="card section">
+        <div class="card-head"><h2>Entry, клатчи и гранаты</h2><span class="hint">цвет — сравнение с нормой уровня</span></div>
+        <div class="rings">
+          ${App.ring(s.entry_win_rate, "Успешность entry", `${fmt(s.entry_wins, 0)} из ${fmt(s.entry_count, 0)}`, lvl("entry_win_rate", s.entry_win_rate))}
+          ${App.ring(s.clutch_1v1_win_rate, "Клатчи 1v1", `${fmt(s.clutch_1v1?.wins, 0)} из ${fmt(s.clutch_1v1?.count, 0)}`, lvl("clutch_1v1_win_rate", s.clutch_1v1_win_rate))}
+          ${App.ring(s.clutch_1v2_win_rate, "Клатчи 1v2", `${fmt(s.clutch_1v2?.wins, 0)} из ${fmt(s.clutch_1v2?.count, 0)}`, lvl("clutch_1v2_win_rate", s.clutch_1v2_win_rate))}
+          ${App.ring(s.flash_success_rate, "Успешные флешки", "", lvl("flash_success_rate", s.flash_success_rate))}
+          ${App.ring(s.utility_success_rate, "Успешные гранаты", "", lvl("utility_success_rate", s.utility_success_rate))}
+          ${App.ring(s.hs_percent, "Хедшоты", "", lvl("hs_percent", s.hs_percent))}
+        </div>
+        <div class="mini-stats" style="margin-top:18px">
+          <div><div class="l">Entry за раунд</div><div class="v">${fmt(s.entry_rate, 2)}</div></div>
+          <div><div class="l">Первые убийства / раунд</div><div class="v">${fmt(s.first_kills_per_round, 2)}</div></div>
+          <div><div class="l">Урон гранат / раунд</div><div class="v">${fmt(s.utility_damage_per_round, 1)}</div></div>
+          <div><div class="l">Флешек / раунд</div><div class="v">${fmt(s.flashes_per_round, 2)}</div></div>
+          <div><div class="l">Ослеплено / раунд</div><div class="v">${fmt(s.enemies_flashed_per_round, 2)}</div></div>
+          <div><div class="l">Убийств за матч</div><div class="v">${fmt(s.kills_per_match, 1)}</div></div>
         </div>
       </div>
 
       <div class="section" style="display:flex;gap:10px;flex-wrap:wrap">
-        <a class="btn" href="/player/${encodeURIComponent(nick)}/matches${App.filterQuery(filters)}">${I.list} Все матчи</a>
-        <a class="btn" href="/player/${encodeURIComponent(nick)}/insights${App.filterQuery(filters)}">${I.target} Сильные и слабые стороны</a>
+        <a class="btn" href="${P}/matches${q}">${I.list} Все матчи</a>
+        <a class="btn" href="${P}/maps${q}">${I.chart} Карты</a>
+        <a class="btn" href="${P}/insights${q}">${I.target} Сильные и слабые стороны</a>
         <button class="btn btn-primary" data-ai>${I.spark} Разбор от ИИ</button>
       </div>
     `;
 
     host.querySelector("[data-ai]").addEventListener("click", () => App.openAssistant(""));
 
+    // пятиугольник: игрок против нормы уровня
+    const normVals = {};
+    for (const a of App.RADAR_MAIN) normVals[a.key] = bm[a.key] ? bm[a.key].avg : null;
+    App.radar(document.getElementById("ch-radar"), {
+      series: [
+        { name: profile.nickname, color: "#ff5500", values: s },
+        { name: "Норма уровня", color: "#a8a8b3", values: normVals, dashed: true },
+      ],
+      showValues: true,
+    });
+
     const labels = chrono.map((m) => fmtDate(m.finished_at));
     const tip = (i) => {
       const m = chrono[i];
-      return `${esc(fmtDate(m.finished_at, true))} · ${esc(mapName(m.map))} · <b style="color:${m.win ? "var(--good)" : "var(--bad)"}">${m.player_score}:${m.opponent_score}</b>`;
+      return `${esc(fmtDate(m.finished_at, true))} · ${esc(mapName(m.map))} · ${App.pill(`${m.player_score}:${m.opponent_score}`, m.win ? "good" : "bad")}`;
     };
     const kd = chrono.map((m) => m.kd);
     App.lineChart(document.getElementById("ch-kd"), {
-      labels, tipTitle: tip, ref: 1, refLabel: "K/D = 1",
+      labels, tipTitle: tip, ref: 1, refLabel: "K/D = 1", height: 210,
       series: [
         { name: "K/D", color: "#ff5500", values: kd, width: 1.5, opacity: 0.35, dots: true, dotColor: (i) => (chrono[i].win ? "#3ddc84" : "#ff4d5e") },
         { name: "Среднее за 5", color: "#ff5500", values: App.rolling(kd), width: 2.5 },
@@ -221,13 +217,53 @@
     });
     const adr = chrono.map((m) => m.adr);
     App.lineChart(document.getElementById("ch-adr"), {
-      labels, tipTitle: tip, ref: bench && bench.metrics.adr ? bench.metrics.adr.avg : null, refLabel: "норма уровня",
-      format: (v) => fmt(v, 1), height: 200,
+      labels, tipTitle: tip, ref: bm.adr ? bm.adr.avg : null, refLabel: "норма уровня",
+      format: (v) => fmt(v, 1), height: 210,
       series: [
         { name: "ADR", color: "#ff5500", values: adr, width: 1.5, opacity: 0.35, dots: true },
         { name: "Среднее за 5", color: "#ff5500", values: App.rolling(adr), width: 2.5 },
       ],
     });
+
+    App.donut(document.getElementById("ch-wl"), [
+      { label: "Победы", value: s.wins, color: "#3ddc84" },
+      { label: "Поражения", value: s.losses, color: "#ff4d5e" },
+    ], `<div><b>${pct(s.win_rate, 0)}</b><small>win rate</small></div>`);
+
+    App.histogram(document.getElementById("ch-kd-hist"), {
+      name: "K/D", bin: 0.25, digits: 2, height: 190,
+      series: [{ name: "Матчей", color: "#ff5500", values: kd }],
+      colorFor: (si, start) => (start >= 1 ? "#ff5500" : "#7a3413"),
+    });
+    App.histogram(document.getElementById("ch-adr-hist"), {
+      name: "ADR", bin: 15, digits: 0, height: 190,
+      series: [{ name: "Матчей", color: "#ff5500", values: adr }],
+      colorFor: (si, start) => (bm.adr && start + 15 <= bm.adr.avg ? "#7a3413" : "#ff5500"),
+    });
+
+    const mk = s.multikills || {};
+    App.barChart(document.getElementById("ch-mk"), {
+      categories: ["2K", "3K", "4K", "5K"], height: 190,
+      series: [{ name: "Раундов", color: "#ff5500", values: ["2k", "3k", "4k", "5k"].map((k) => mk[k] || 0) }],
+      format: (v) => fmt(v, 0),
+    });
+
+    const mapsSorted = maps.slice().sort((a, b2) => b2.matches - a.matches);
+    App.barChart(document.getElementById("ch-maps"), {
+      categories: mapsSorted.map((m) => mapName(m.map)), height: 230, min: 0, max: 100,
+      series: [{ name: "Win rate", color: "#ff5500", values: mapsSorted.map((m) => m.win_rate) }],
+      format: (v) => fmt(v, 0) + "%",
+      colorFor: (si, i, v) => (v >= 50 ? "#3ddc84" : "#ff4d5e"),
+      tipTitle: (i) => { const m = mapsSorted[i]; return `${esc(mapName(m.map))} · ${m.matches} матчей · ${m.wins}W ${m.losses}L · K/D ${fmt(m.kd)}`; },
+    });
+
+    const other = Math.max(0, (s.kills || 0) - (s.sniper_kills || 0) - (s.pistol_kills || 0) - (s.knife_kills || 0) - (s.zeus_kills || 0));
+    App.donut(document.getElementById("ch-weapons"), [
+      { label: "Винтовки и др.", value: other, color: "#ff5500" },
+      { label: "AWP", value: s.sniper_kills || 0, color: "#4fa8ff" },
+      { label: "Пистолеты", value: s.pistol_kills || 0, color: "#ffc233" },
+      { label: "Нож и Zeus", value: (s.knife_kills || 0) + (s.zeus_kills || 0), color: "#a8a8b3" },
+    ], `<div><b>${fmt(s.kills, 0)}</b><small>убийств</small></div>`);
   }
 
   boot();

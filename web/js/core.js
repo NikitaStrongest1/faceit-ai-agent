@@ -157,6 +157,7 @@
       ["home", "/", "Поиск"],
       ["player", p ? p + q : "", "Дашборд"],
       ["matches", p ? p + "/matches" + q : "", "Матчи"],
+      ["maps", p ? p + "/maps" + q : "", "Карты"],
       ["insights", p ? p + "/insights" + q : "", "Сильные стороны"],
       ["compare", "/compare" + (nick ? "?a=" + encodeURIComponent(nick) : ""), "Сравнение"],
       ["ai", "/ai", "ИИ-инсайты"],
@@ -740,6 +741,260 @@
       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
     });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") panel.hidden = true; });
+  };
+
+  // ---------- мягкие плашки для красных и зелёных значений ----------
+
+  /** kind: good | bad | norm. */
+  App.pill = (text, kind) => `<span class="pill ${kind || "norm"}">${text}</span>`;
+
+  /** Плашка по сравнению с порогом: выше — зелёная, ниже — красная. */
+  App.pillBy = (text, value, threshold, lowerIsBetter = false) => {
+    if (!isNum(value) || !isNum(threshold) || value === threshold) return App.pill(text, "norm");
+    const good = lowerIsBetter ? value < threshold : value > threshold;
+    return App.pill(text, good ? "good" : "bad");
+  };
+
+  // ---------- подсказка для графиков ----------
+
+  function attachTip(host) {
+    let tip = host.querySelector(":scope > .tooltip");
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.className = "tooltip";
+      host.appendChild(tip);
+    }
+    return {
+      show(html, evt) {
+        tip.innerHTML = html;
+        tip.classList.add("show");
+        const r = host.getBoundingClientRect();
+        let x = evt.clientX - r.left + 14;
+        let y = evt.clientY - r.top + 14;
+        if (x + tip.offsetWidth > r.width) x = evt.clientX - r.left - tip.offsetWidth - 14;
+        if (y + tip.offsetHeight > r.height) y = Math.max(0, evt.clientY - r.top - tip.offsetHeight - 10);
+        tip.style.left = Math.max(0, x) + "px";
+        tip.style.top = y + "px";
+      },
+      hide() { tip.classList.remove("show"); },
+    };
+  }
+
+  const tipRow = (color, name, value) =>
+    `<div class="r"><span class="dot" style="background:${color}"></span>${esc(name)}: <b>${esc(value)}</b></div>`;
+
+  // ---------- пятиугольник (радар) ----------
+
+  /** Основные показатели для пятиугольника и шкалы, на которые они кладутся. */
+  App.RADAR_MAIN = [
+    { key: "kd", label: "K/D", min: 0.5, max: 1.6, digits: 2 },
+    { key: "adr", label: "ADR", min: 55, max: 110, digits: 1 },
+    { key: "hs_percent", label: "HS%", min: 25, max: 75, digits: 1, suffix: "%" },
+    { key: "win_rate", label: "Win rate", min: 20, max: 80, digits: 1, suffix: "%" },
+    { key: "entry_win_rate", label: "Entry", min: 25, max: 75, digits: 1, suffix: "%" },
+  ];
+
+  /**
+   * cfg: { axes: [{key,label,min,max,digits,suffix}], series: [{name,color,values,dashed}], size }
+   */
+  App.radar = function (host, cfg) {
+    const axes = cfg.axes || App.RADAR_MAIN;
+    const S = cfg.size || 320;
+    const cx = S / 2, cy = S / 2 + 6, R = S / 2 - 58;
+    const n = axes.length;
+    const ang = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
+    const pt = (i, t) => [cx + Math.cos(ang(i)) * R * t, cy + Math.sin(ang(i)) * R * t];
+    const norm = (a, v) => (isNum(v) ? Math.max(0.04, Math.min(1, (v - a.min) / (a.max - a.min))) : 0);
+    const val = (a, v) => (isNum(v) ? fmt(v, a.digits ?? 2) + (a.suffix || "") : "—");
+
+    let svg = `<svg viewBox="0 0 ${S} ${S + 12}" class="radar-svg">`;
+    for (const t of [0.25, 0.5, 0.75, 1]) {
+      const pts = axes.map((_, i) => pt(i, t).join(",")).join(" ");
+      svg += `<polygon points="${pts}" fill="${t === 1 ? "rgba(255,255,255,.015)" : "none"}" stroke="#2a2a30" stroke-width="1"/>`;
+    }
+    axes.forEach((a, i) => {
+      const [x, y] = pt(i, 1);
+      svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#2a2a30" stroke-width="1"/>`;
+      const [lx, ly] = pt(i, 1.2);
+      const anchor = Math.abs(lx - cx) < 8 ? "middle" : lx > cx ? "start" : "end";
+      const first = cfg.series[0];
+      svg += `<text x="${lx}" y="${ly - 2}" text-anchor="${anchor}" class="radar-label">${esc(a.label)}</text>`;
+      if (cfg.series.length === 1 || cfg.showValues) {
+        svg += `<text x="${lx}" y="${ly + 13}" text-anchor="${anchor}" class="radar-val">${esc(val(a, first.values[a.key]))}</text>`;
+      }
+    });
+    cfg.series.forEach((s) => {
+      const pts = axes.map((a, i) => pt(i, norm(a, s.values[a.key])).join(",")).join(" ");
+      svg += `<polygon points="${pts}" fill="${s.dashed ? "none" : s.color}" fill-opacity="${s.dashed ? 0 : 0.16}"
+        stroke="${s.color}" stroke-width="${s.dashed ? 1.5 : 2}" ${s.dashed ? 'stroke-dasharray="5 4"' : ""} stroke-linejoin="round" opacity="${s.dashed ? 0.8 : 1}"/>`;
+      if (!s.dashed) {
+        axes.forEach((a, i) => {
+          const [x, y] = pt(i, norm(a, s.values[a.key]));
+          svg += `<circle cx="${x}" cy="${y}" r="3.5" fill="${s.color}" stroke="#0a0a0b" stroke-width="1.5"/>`;
+        });
+      }
+    });
+    // зоны наведения у каждой оси
+    axes.forEach((a, i) => {
+      const [x, y] = pt(i, 0.75);
+      svg += `<circle cx="${x}" cy="${y}" r="${R * 0.45}" fill="transparent" data-ax="${i}" class="radar-hit"/>`;
+    });
+    svg += `</svg>`;
+    host.classList.add("chart");
+    host.innerHTML = svg + ((cfg.series.length > 1 || cfg.legend) && !cfg.noLegend
+      ? App.legend(cfg.series.map((s) => [s.color, s.name, s.dashed])).replace('class="legend"', 'class="legend" style="justify-content:center;margin-top:6px"')
+      : "");
+    const tip = attachTip(host);
+    host.querySelectorAll(".radar-hit").forEach((c) => {
+      c.addEventListener("mousemove", (e) => {
+        const a = axes[Number(c.dataset.ax)];
+        tip.show(`<div class="t">${esc(a.label)}</div>` +
+          cfg.series.map((s) => tipRow(s.color, s.name, val(a, s.values[a.key]))).join(""), e);
+      });
+      c.addEventListener("mouseleave", () => tip.hide());
+    });
+  };
+
+  // ---------- столбчатая диаграмма (в том числе сгруппированная) ----------
+
+  /**
+   * cfg: { categories: [..], series: [{name,color,values}], format(v), height, max, min,
+   *        tipTitle(i), colorFor(si, i, v) }
+   */
+  App.barChart = function (host, cfg) {
+    const draw = () => {
+      const W = Math.max(260, host.clientWidth || 500);
+      const H = cfg.height || 220;
+      const pl = 40, pr = 8, pt = 14, pb = 34;
+      const cats = cfg.categories;
+      const all = cfg.series.flatMap((s) => s.values.filter(isNum));
+      if (!cats.length || !all.length) {
+        host.innerHTML = `<div class="muted" style="padding:30px 0;text-align:center">Нет данных</div>`;
+        return;
+      }
+      const y0 = cfg.min ?? Math.min(0, ...all);
+      const y1 = cfg.max ?? (Math.max(...all) * 1.12 || 1);
+      const y = (v) => pt + (1 - (v - y0) / (y1 - y0)) * (H - pt - pb);
+      const f = cfg.format || ((v) => fmt(v, 1));
+      const groupW = (W - pl - pr) / cats.length;
+      const ns = cfg.series.length;
+      const gap = 2;
+      const barW = Math.max(4, Math.min(38, (groupW * 0.72 - gap * (ns - 1)) / ns));
+      const inner = barW * ns + gap * (ns - 1);
+
+      let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}">`;
+      for (const t of ticks(y0, y1)) {
+        svg += `<line class="grid-line" x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}"/>`;
+        svg += `<text class="axis-text" x="${pl - 8}" y="${y(t) + 4}" text-anchor="end">${esc(f(t))}</text>`;
+      }
+      const step = Math.ceil(cats.length / Math.floor((W - pl) / 46));
+      cats.forEach((c, i) => {
+        const gx = pl + groupW * i + (groupW - inner) / 2;
+        cfg.series.forEach((s, si) => {
+          const v = s.values[i];
+          if (!isNum(v)) return;
+          const top = y(Math.max(v, y0)), base = y(Math.max(0, y0));
+          const h = Math.max(2, base - top);
+          const color = cfg.colorFor ? cfg.colorFor(si, i, v) : s.color;
+          svg += `<path d="M${gx + si * (barW + gap)},${base}v${-h + 4}q0,-4 4,-4h${barW - 8}q4,0 4,4v${h - 4}z" fill="${color}"/>`;
+        });
+        if (i % step === 0) {
+          svg += `<text class="axis-text" x="${pl + groupW * i + groupW / 2}" y="${H - pb + 16}" text-anchor="middle">${esc(c)}</text>`;
+        }
+        svg += `<rect x="${pl + groupW * i}" y="${pt}" width="${groupW}" height="${H - pt - pb + 20}" fill="transparent" data-i="${i}" class="bar-hit"/>`;
+      });
+      svg += `<line x1="${pl}" x2="${W - pr}" y1="${y(Math.max(0, y0))}" y2="${y(Math.max(0, y0))}" stroke="#3a3a42"/>`;
+      svg += `</svg>`;
+      host.classList.add("chart");
+      host.innerHTML = svg;
+      const tip = attachTip(host);
+      host.querySelectorAll(".bar-hit").forEach((r) => {
+        r.addEventListener("mousemove", (e) => {
+          const i = Number(r.dataset.i);
+          r.setAttribute("fill", "rgba(255,255,255,.035)");
+          tip.show(`<div class="t">${cfg.tipTitle ? cfg.tipTitle(i) : esc(cats[i])}</div>` +
+            cfg.series.map((s) => tipRow(s.color, s.name, isNum(s.values[i]) ? f(s.values[i]) : "—")).join(""), e);
+        });
+        r.addEventListener("mouseleave", () => { r.setAttribute("fill", "transparent"); tip.hide(); });
+      });
+    };
+    draw();
+    let tm;
+    new ResizeObserver(() => { clearTimeout(tm); tm = setTimeout(draw, 80); }).observe(host);
+  };
+
+  /** Гистограмма: сколько матчей попало в каждый интервал значения. */
+  App.histogram = function (host, cfg) {
+    const all = cfg.series.flatMap((s) => s.values.filter(isNum));
+    if (!all.length) { host.innerHTML = `<div class="muted" style="padding:30px 0;text-align:center">Нет данных</div>`; return; }
+    const bin = cfg.bin;
+    const lo = Math.floor(Math.min(...all) / bin) * bin;
+    const hi = Math.min(Math.ceil((Math.max(...all) + 1e-9) / bin) * bin, lo + bin * (cfg.maxBins || 14));
+    const nb = Math.max(1, Math.round((hi - lo) / bin));
+    const label = (i) => fmt(lo + i * bin, cfg.digits ?? 1);
+    const series = cfg.series.map((s) => {
+      const counts = Array(nb).fill(0);
+      const vals = s.values.filter(isNum);
+      vals.forEach((v) => { counts[Math.min(nb - 1, Math.max(0, Math.floor((v - lo) / bin)))]++; });
+      const values = cfg.percent ? counts.map((c) => (vals.length ? (c / vals.length) * 100 : 0)) : counts;
+      return { name: s.name, color: s.color, values };
+    });
+    App.barChart(host, {
+      categories: Array.from({ length: nb }, (_, i) => label(i)),
+      series,
+      height: cfg.height || 200,
+      format: cfg.percent ? (v) => fmt(v, 0) + "%" : (v) => fmt(v, 0),
+      tipTitle: (i) => `${esc(cfg.name || "")} ${label(i)} – ${fmt(lo + (i + 1) * bin, cfg.digits ?? 1)}`,
+      colorFor: cfg.colorFor ? (si, i) => cfg.colorFor(si, lo + i * bin) : undefined,
+    });
+  };
+
+  // ---------- кольцо и бублик ----------
+
+  /** Кольцо с процентом: зелёное выше нормы, красное ниже. */
+  App.ring = function (value, label, sub, level) {
+    const r = 34, c = 2 * Math.PI * r;
+    const v = isNum(value) ? Math.max(0, Math.min(100, value)) : 0;
+    const color = level === "good" ? "var(--good)" : level === "bad" ? "var(--bad)" : "var(--orange)";
+    return `<div class="ring" title="${esc(label)}">
+      <div class="ring-g">
+        <svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="${r}" fill="none" stroke="#24242a" stroke-width="7"/>
+          <circle cx="42" cy="42" r="${r}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"
+            stroke-dasharray="${(c * v) / 100} ${c}" transform="rotate(-90 42 42)"/></svg>
+        <span>${isNum(value) ? fmt(value, 0) + "%" : "—"}</span>
+      </div>
+      <div class="ring-l">${esc(label)}</div>
+      ${sub ? `<div class="ring-s">${sub}</div>` : ""}
+    </div>`;
+  };
+
+  /** Бублик: segments [{label, value, color}], center — подпись в центре. */
+  App.donut = function (host, segments, center) {
+    const total = segments.reduce((a, s) => a + (s.value || 0), 0);
+    const r = 60, c = 2 * Math.PI * r;
+    let off = 0;
+    let svg = `<svg viewBox="0 0 160 160" class="donut-svg"><circle cx="80" cy="80" r="${r}" fill="none" stroke="#1f1f24" stroke-width="18"/>`;
+    segments.forEach((s, i) => {
+      const len = total ? (s.value / total) * c : 0;
+      if (len > 0) {
+        svg += `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${s.color}" stroke-width="18" data-i="${i}"
+          stroke-dasharray="${Math.max(0, len - 2)} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)" class="donut-seg"/>`;
+      }
+      off += len;
+    });
+    svg += `</svg>`;
+    host.classList.add("chart", "donut");
+    host.innerHTML = `<div class="donut-wrap">${svg}<div class="donut-c">${center || ""}</div></div>
+      <div class="legend" style="justify-content:center;margin-top:10px">${segments.map((s) =>
+        `<span><i style="background:${s.color}"></i>${esc(s.label)} · <b style="color:var(--text)">${fmt(s.value, 0)}</b></span>`).join("")}</div>`;
+    const tip = attachTip(host);
+    host.querySelectorAll(".donut-seg").forEach((el) => {
+      el.addEventListener("mousemove", (e) => {
+        const s = segments[Number(el.dataset.i)];
+        tip.show(tipRow(s.color, s.label, `${fmt(s.value, 0)} (${fmt((s.value / total) * 100, 0)}%)`), e);
+      });
+      el.addEventListener("mouseleave", () => tip.hide());
+    });
   };
 
   // ---------- общая шапка игрока ----------

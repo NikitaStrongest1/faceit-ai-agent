@@ -113,21 +113,21 @@
           </tr></thead>
           <tbody>
             ${slice.map((r) => `
-              <tr class="${r.win ? "win" : r.win === false ? "loss" : ""}">
+              <tr class="click ${r.win ? "win" : r.win === false ? "loss" : ""}" data-href="/player/${encodeURIComponent(nick)}/match/${encodeURIComponent(r.match_id)}" title="Открыть статистику матча">
                 <td>${esc(fmtDate(r.finished_at, true))}</td>
                 <td><b>${esc(mapName(r.map))}</b></td>
-                <td class="num"><span class="res ${r.win ? "w" : "l"}">${r.player_score ?? "—"}:${r.opponent_score ?? "—"}</span></td>
+                <td class="num">${App.pill(`${r.player_score ?? "—"}:${r.opponent_score ?? "—"}`, r.win ? "good" : "bad")}</td>
                 <td class="num">${fmt(r.kills, 0)}</td>
                 <td class="num">${fmt(r.deaths, 0)}</td>
                 <td class="num">${fmt(r.assists, 0)}</td>
-                <td class="num" style="color:${r.kd >= 1 ? "var(--good)" : "var(--bad)"};font-weight:700">${fmt(r.kd)}</td>
+                <td class="num">${App.pillBy(fmt(r.kd), r.kd, 1)}</td>
                 <td class="num">${fmt(r.adr, 1)}</td>
                 <td class="num">${pct(r.hs_percent, 0)}</td>
                 <td class="num">${fmt(r.first_kills, 0)}</td>
                 <td class="num">${r.clutches ? `${r.clutches}` : "—"}</td>
                 <td class="num">${fmt(r.utility_damage, 0)}</td>
                 <td class="num">${fmt(r.mvps, 0)}</td>
-                <td><a class="btn btn-sm btn-ghost" target="_blank" rel="noopener" href="https://www.faceit.com/ru/cs2/room/${encodeURIComponent(r.match_id)}" title="Открыть матч на FACEIT">${App.icons.open}</a></td>
+                <td><a class="btn btn-sm btn-ghost" data-ext target="_blank" rel="noopener" href="https://www.faceit.com/ru/cs2/room/${encodeURIComponent(r.match_id)}" title="Открыть матч на FACEIT">${App.icons.open}</a></td>
               </tr>`).join("")}
           </tbody>
         </table>
@@ -145,6 +145,10 @@
       const k = th.dataset.k;
       sort = sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: k === "map" ? 1 : -1 };
       draw();
+    }));
+    t.querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", (e) => {
+      if (e.target.closest("[data-ext]")) return;
+      location.href = tr.dataset.href;
     }));
     t.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => {
       page += Number(b.dataset.p);

@@ -20,6 +20,7 @@ from services.ai_analysis import AIUnavailableError, get_ai_advice
 from services.faceit_api import FaceitAPIError, FaceitRateLimitError
 from services.faceit_import import PlayerNotFoundError, sync_player
 from services.insights import build_insights
+from services.match_details import MatchNotFoundError, get_scoreboard
 
 # Сколько матчей грузить при первом обращении к новому игроку.
 # Полная история: POST /api/players/{nickname}/sync?full=true
@@ -58,6 +59,11 @@ def _player_not_found(request: Request, exc: PlayerNotFoundError):
 def _player_not_in_db(request: Request, exc: stats.PlayerNotInDatabaseError):
     return _error(404, "player_not_synced",
                   f"Игрока {exc} нет в базе. Вызовите POST /api/players/{exc}/sync")
+
+
+@app.exception_handler(MatchNotFoundError)
+def _match_not_found(request: Request, exc: MatchNotFoundError):
+    return _error(404, "match_not_found", f"Матч {exc} не найден на FACEIT")
 
 
 @app.exception_handler(FaceitRateLimitError)
@@ -243,6 +249,19 @@ def ai_advice(nickname: str, body: AdviceRequest | None = None):
     return _json({"filter": flt.describe(), "insights": insights, **advice})
 
 
+@app.get("/api/matches/{match_id}")
+def match_details(match_id: str, nickname: str | None = Query(None, description="Чей это матч")):
+    """Оба состава матча с показателями каждого игрока (FACEIT Data API)."""
+
+    board = get_scoreboard(match_id)
+    result = {**board, "player": None}
+    if nickname:
+        row = stats.get_player_match(nickname, match_id)
+        result["player"] = {"nickname": nickname, **(row or {})}
+        result["finished_at"] = (row or {}).get("finished_at")
+    return _json(result)
+
+
 @app.get("/api/benchmarks/{skill_level}")
 def benchmarks(skill_level: int):
     return _json(stats.get_benchmarks(skill_level))
@@ -271,6 +290,16 @@ def page_player(nickname: str):
 @app.get("/player/{nickname}/matches", include_in_schema=False)
 def page_matches(nickname: str):
     return _page("matches")
+
+
+@app.get("/player/{nickname}/maps", include_in_schema=False)
+def page_maps(nickname: str):
+    return _page("maps")
+
+
+@app.get("/player/{nickname}/match/{match_id}", include_in_schema=False)
+def page_match(nickname: str, match_id: str):
+    return _page("match")
 
 
 @app.get("/player/{nickname}/insights", include_in_schema=False)

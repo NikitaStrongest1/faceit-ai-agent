@@ -145,6 +145,8 @@ def test_players_list(client, monkeypatch):
     ("/player/tester", "player.js"),
     ("/player/tester/matches", "matches.js"),
     ("/player/tester/insights", "insights.js"),
+    ("/player/tester/maps", "maps.js"),
+    ("/player/tester/match/1-abc", "match.js"),
     ("/compare?a=one&b=two", "compare.js"),
     ("/ai?id=abc", "ai.js"),
 ])

@@ -367,6 +367,24 @@ def get_matches(f: StatsFilter):
     return rows
 
 
+def get_player_match(nickname, match_id):
+    """Один матч игрока из базы: дата, результат и номер команды. None, если нет."""
+
+    query = f"""
+        SELECT m.faceit_match_id AS match_id, m.map_name AS map, m.started_at, m.finished_at,
+               m.rounds_played, s.player_team_number,
+               COALESCE(s.win, m.winner = s.player_team_number::text) AS win
+        FROM player_match_stats s
+        JOIN matches m ON m.id = s.match_id
+        JOIN players p ON p.id = s.player_id
+        WHERE lower(p.nickname) = lower(%s) AND m.faceit_match_id = %s
+        LIMIT 1;
+    """
+    with get_connection() as connection:
+        rows = _fetch_dicts(connection, query, (nickname, match_id))
+    return rows[0] if rows else None
+
+
 def compare_metrics(stats_a, stats_b, metrics=COMPARE_METRICS):
     """Таблица «A / B / разница» и кто лучше по каждому показателю."""
 

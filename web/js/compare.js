@@ -101,30 +101,45 @@
     </div>`;
   }
 
-  function duelRows(cmp) {
+  const KEY_NUMBERS = ["win_rate", "kd", "adr", "hs_percent", "kr", "kills_per_match"];
+  const PERCENTS = [
+    ["entry_win_rate", "Entry"], ["clutch_1v1_win_rate", "Клатчи 1v1"], ["clutch_1v2_win_rate", "Клатчи 1v2"],
+    ["flash_success_rate", "Флешки"], ["utility_success_rate", "Гранаты"],
+  ];
+  const PER_ROUND = [
+    ["first_kills_per_round", "Первые убийства"], ["multikills_per_round", "Мультикиллы"],
+    ["flashes_per_round", "Флешки"], ["enemies_flashed_per_round", "Ослеплено"],
+  ];
+
+  /** Ключевые показатели цифрами: лучшее значение в зелёной плашке, худшее в красной. */
+  function keyNumbers(cmp, la, lb) {
     const byKey = Object.fromEntries(cmp.map((r) => [r.metric, r]));
-    return DUEL.filter((k) => byKey[k]).map((k) => {
-      const r = byKey[k];
-      const max = Math.max(Math.abs(r.a || 0), Math.abs(r.b || 0)) || 1;
-      return `<div class="duel">
-        <span class="va ${r.better === "a" ? "win" : r.better === "b" ? "lose" : ""}">${esc(App.metricValue(k, r.a))}</span>
-        <div class="ba"><i style="width:${((r.a || 0) / max) * 100}%;opacity:${r.better === "b" ? .45 : 1}"></i></div>
-        <span class="mname">${esc(App.metricLabel(k))}</span>
-        <div class="bb"><i style="width:${((r.b || 0) / max) * 100}%;opacity:${r.better === "a" ? .45 : 1}"></i></div>
-        <span class="vb ${r.better === "b" ? "win" : r.better === "a" ? "lose" : ""}">${esc(App.metricValue(k, r.b))}</span>
-      </div>`;
-    }).join("");
+    const cell = (r, side) => {
+      const v = App.metricValue(r.metric, r[side]);
+      if (!r.better) return App.pill(v, "norm");
+      return App.pill(v, r.better === side ? "good" : "bad");
+    };
+    return `<table class="data" style="background:transparent">
+      <thead><tr><th>Показатель</th><th class="num cell-a">${esc(la)}</th><th class="num cell-b">${esc(lb)}</th></tr></thead>
+      <tbody>${KEY_NUMBERS.filter((k) => byKey[k]).map((k) => `<tr>
+        <td>${esc(App.metricLabel(k))}</td><td class="num">${cell(byKey[k], "a")}</td><td class="num">${cell(byKey[k], "b")}</td></tr>`).join("")}
+      </tbody></table>`;
   }
 
   function compareTable(cmp, la, lb) {
-    return `<div class="table-wrap"><table class="data">
+    return `<details class="more"><summary>Все показатели в цифрах</summary>
+      <div class="table-wrap"><table class="data">
       <thead><tr><th>Показатель</th><th class="num cell-a">${esc(la)}</th><th class="num cell-b">${esc(lb)}</th><th class="num">Разница</th></tr></thead>
-      <tbody>${cmp.map((r) => `<tr>
+      <tbody>${cmp.map((r) => {
+        const m = App.METRICS[r.metric] || [0, 2];
+        const diff = isNum(r.diff) ? (r.diff > 0 ? "+" : "") + fmt(r.diff, m[1]) + (m[2] === "%" ? " п.п." : "") : "—";
+        return `<tr>
         <td>${esc(App.metricLabel(r.metric))}</td>
-        <td class="num ${r.better === "a" ? "better" : r.better === "b" ? "worse" : ""}">${r.better === "a" ? "● " : ""}${esc(App.metricValue(r.metric, r.a))}</td>
-        <td class="num ${r.better === "b" ? "better" : r.better === "a" ? "worse" : ""}">${r.better === "b" ? "● " : ""}${esc(App.metricValue(r.metric, r.b))}</td>
-        <td class="num muted">${isNum(r.diff) ? (r.diff > 0 ? "+" : "") + fmt(r.diff, (App.METRICS[r.metric] || [0, 2])[1]) + ((App.METRICS[r.metric] || [])[2] === "%" ? " п.п." : "") : "—"}</td>
-      </tr>`).join("")}</tbody></table></div>`;
+        <td class="num ${r.better === "a" ? "better" : r.better === "b" ? "worse" : ""}">${esc(App.metricValue(r.metric, r.a))}</td>
+        <td class="num ${r.better === "b" ? "better" : r.better === "a" ? "worse" : ""}">${esc(App.metricValue(r.metric, r.b))}</td>
+        <td class="num">${r.better ? App.pill(diff, r.better === "a" ? "good" : "bad") : `<span class="muted">${diff}</span>`}</td>
+      </tr>`;
+      }).join("")}</tbody></table></div></details>`;
   }
 
   // Количества (матчи, победы) зависят от объёма выборки, поэтому не участвуют в счёте «кто лучше».
@@ -139,6 +154,57 @@
     return { a, b, total: cmp.filter((r) => r.better).length };
   }
 
+  /** Общие блоки для обоих режимов: радар, цифры, проценты, показатели за раунд. */
+  function commonBlocks(la, lb) {
+    return `
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="card-head"><h2>Основные показатели</h2></div>
+          <div id="ch-radar"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>В цифрах</h2><span class="hint">зелёный — лучше</span></div>
+          <div id="key-numbers"></div>
+        </div>
+      </div>
+      <div class="grid grid-2 section">
+        <div class="card">
+          <div class="card-head"><h2>Успешность, %</h2>${App.legend([[A, la], [B, lb]])}</div>
+          <div id="ch-pct"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>За раунд</h2>${App.legend([[A, la], [B, lb]])}</div>
+          <div id="ch-round"></div>
+        </div>
+      </div>`;
+  }
+
+  function drawCommon(d, la, lb) {
+    App.radar(document.getElementById("ch-radar"), {
+      series: [
+        { name: la, color: A, values: d.a },
+        { name: lb, color: B, values: d.b },
+      ],
+    });
+    document.getElementById("key-numbers").innerHTML = keyNumbers(d.comparison, la, lb);
+    App.barChart(document.getElementById("ch-pct"), {
+      categories: PERCENTS.map((p) => p[1]), height: 220, min: 0, max: 100,
+      series: [
+        { name: la, color: A, values: PERCENTS.map((p) => d.a[p[0]]) },
+        { name: lb, color: B, values: PERCENTS.map((p) => d.b[p[0]]) },
+      ],
+      format: (v) => fmt(v, 0) + "%",
+    });
+    App.barChart(document.getElementById("ch-round"), {
+      categories: PER_ROUND.map((p) => p[1]), height: 220,
+      series: [
+        { name: la, color: A, values: PER_ROUND.map((p) => d.a[p[0]]) },
+        { name: lb, color: B, values: PER_ROUND.map((p) => d.b[p[0]]) },
+      ],
+      format: (v) => fmt(v, 2),
+    });
+  }
+
   function renderPlayers(res, pa, pb, d) {
     if (!d.a.matches || !d.b.matches) {
       res.innerHTML = `<div class="state"><h3>Не хватает матчей</h3><p>У ${esc(!d.a.matches ? pa.nickname : pb.nickname)} нет матчей по выбранным фильтрам.</p></div>`;
@@ -146,49 +212,72 @@
     }
     const sc = score(d.comparison);
     const meta = (p, s) => `${levelBadge(p.skill_level)} <b style="color:var(--text)">${fmt(p.current_elo, 0)}</b> ELO · ${s.matches} матчей`;
+    const la = pa.nickname, lb = pb.nickname;
     res.innerHTML = `
       <div class="vs-head">
         ${side("a", pa, sc.a, sc.total, meta(pa, d.a))}
         <div class="vs-mid">VS</div>
         ${side("b", pb, sc.b, sc.total, meta(pb, d.b))}
       </div>
-      <div class="grid grid-2">
+      ${commonBlocks(la, lb)}
+      <div class="grid grid-2 section">
         <div class="card">
-          <div class="card-head"><h2>Ключевые показатели</h2>${App.legend([[A, pa.nickname], [B, pb.nickname]])}</div>
-          ${duelRows(d.comparison)}
+          <div class="card-head"><h2>Распределение K/D</h2><span class="hint">% матчей</span></div>
+          <div id="ch-kd-hist"></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>Форма: K/D, среднее за 5 матчей</h2>${App.legend([[A, pa.nickname], [B, pb.nickname]])}</div>
-          <div class="chart" id="ch-form"></div>
-          <div class="card-head" style="margin:18px 0 10px"><h2>Win rate на общих картах</h2></div>
-          ${d.common_maps.length ? d.common_maps.map((m) => {
-            const a = m.a.win_rate || 0, b = m.b.win_rate || 0;
-            return `<div class="duel" style="grid-template-columns:60px 1fr 100px 1fr 60px">
-              <span class="va ${a >= b ? "win" : "lose"}">${App.pct(m.a.win_rate, 0)}</span>
-              <div class="ba"><i style="width:${a}%"></i></div>
-              <span class="mname">${esc(mapName(m.map))}<br><span class="muted">${m.a.matches} / ${m.b.matches} м.</span></span>
-              <div class="bb"><i style="width:${b}%"></i></div>
-              <span class="vb ${b >= a ? "win" : "lose"}">${App.pct(m.b.win_rate, 0)}</span>
-            </div>`;
-          }).join("") : '<p class="muted">Общих карт нет.</p>'}
+          <div class="card-head"><h2>Распределение ADR</h2><span class="hint">% матчей</span></div>
+          <div id="ch-adr-hist"></div>
         </div>
       </div>
-      <section class="section">
-        <h2 style="margin-bottom:12px">Все показатели</h2>
-        ${compareTable(d.comparison, pa.nickname, pb.nickname)}
-      </section>`;
+      <div class="grid grid-2 section">
+        <div class="card">
+          <div class="card-head"><h2>Форма: K/D, среднее за 5 матчей</h2>${App.legend([[A, la], [B, lb]])}</div>
+          <div class="chart" id="ch-form"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>Win rate на общих картах</h2>${App.legend([[A, la], [B, lb]])}</div>
+          <div id="ch-maps"></div>
+        </div>
+      </div>
+      ${compareTable(d.comparison, la, lb)}`;
+
+    drawCommon(d, la, lb);
 
     const fa = d.form.a.map((m) => m.kd), fb = d.form.b.map((m) => m.kd);
+    App.histogram(document.getElementById("ch-kd-hist"), {
+      name: "K/D", bin: 0.25, digits: 2, percent: true,
+      series: [{ name: la, color: A, values: fa }, { name: lb, color: B, values: fb }],
+    });
+    App.histogram(document.getElementById("ch-adr-hist"), {
+      name: "ADR", bin: 15, digits: 0, percent: true,
+      series: [
+        { name: la, color: A, values: d.form.a.map((m) => m.adr) },
+        { name: lb, color: B, values: d.form.b.map((m) => m.adr) },
+      ],
+    });
+
     const n = Math.max(fa.length, fb.length);
     const pad = (arr) => Array(n - arr.length).fill(null).concat(App.rolling(arr));
     App.lineChart(document.getElementById("ch-form"), {
       labels: Array.from({ length: n }, (_, i) => (i === n - 1 ? "последний матч" : `−${n - 1 - i}`)),
       tipTitle: (i) => (i === n - 1 ? "Последний матч" : `${n - 1 - i} матчей назад`),
-      ref: 1, height: 200,
+      ref: 1, height: 220,
       series: [
-        { name: pa.nickname, color: A, values: pad(fa), width: 2.5 },
-        { name: pb.nickname, color: B, values: pad(fb), width: 2.5 },
+        { name: la, color: A, values: pad(fa), width: 2.5 },
+        { name: lb, color: B, values: pad(fb), width: 2.5 },
       ],
+    });
+
+    const cm = d.common_maps;
+    App.barChart(document.getElementById("ch-maps"), {
+      categories: cm.map((m) => mapName(m.map)), height: 220, min: 0, max: 100,
+      series: [
+        { name: la, color: A, values: cm.map((m) => m.a.win_rate) },
+        { name: lb, color: B, values: cm.map((m) => m.b.win_rate) },
+      ],
+      format: (v) => fmt(v, 0) + "%",
+      tipTitle: (i) => `${esc(mapName(cm[i].map))} · матчей ${cm[i].a.matches} / ${cm[i].b.matches}`,
     });
   }
 
@@ -275,17 +364,16 @@
     const sc = score(d.comparison);
     const box = (cls, title, s, wins) => `<div class="vs-side ${cls}">
       <div style="min-width:0"><div class="nick">${esc(title)}</div>
-      <div class="meta">${s.matches} матчей · ${s.wins}W ${s.losses}L</div></div>
+      <div class="meta">${s.matches} матчей · ${App.pill(s.wins + "W", "good")} ${App.pill(s.losses + "L", "bad")}</div></div>
       <div class="score"><b>${wins}</b>из ${sc.total} лучше</div></div>`;
     const verdict = sc.a > sc.b ? `${prof.nickname} прогрессирует: в новом периоде лучше по ${sc.a} показателям из ${sc.total}.`
       : sc.a < sc.b ? `В новом периоде результаты хуже: лучше только ${sc.a} показателей из ${sc.total}.` : "Игра на том же уровне.";
     res.innerHTML = `
       <div class="vs-head">${box("a", "A: " + la, d.a, sc.a)}<div class="vs-mid">VS</div>${box("b", "B: " + lb, d.b, sc.b)}</div>
       <div class="notice" style="margin-bottom:16px;background:var(--orange-soft);border-color:rgba(255,85,0,.35);color:var(--text)">${I.chart}<div>${esc(verdict)}</div></div>
-      <div class="grid grid-2">
-        <div class="card"><div class="card-head"><h2>Ключевые показатели</h2>${App.legend([[A, "Период A"], [B, "Период B"]])}</div>${duelRows(d.comparison)}</div>
-        <div>${compareTable(d.comparison, "Период A", "Период B")}</div>
-      </div>`;
+      ${commonBlocks("Период A", "Период B")}
+      ${compareTable(d.comparison, "Период A", "Период B")}`;
+    drawCommon(d, "Период A", "Период B");
   }
 
   shell();
