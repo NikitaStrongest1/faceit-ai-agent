@@ -57,7 +57,7 @@ COMPARE_METRICS = [
     "clutch_1v1_win_rate", "clutch_1v2_win_rate",
     "utility_per_round", "utility_damage_per_round", "utility_success_rate",
     "flashes_per_round", "flash_success_rate", "enemies_flashed_per_round",
-    "sniper_kills_per_round", "sniper_kill_share",
+    "sniper_kills_per_round", "sniper_kill_share", "pistol_kills_per_round",
 ]
 
 
@@ -191,6 +191,7 @@ def compute_metrics(sums):
         "zeus_kills": s.get("zeus_kills"),
         "sniper_kills_per_round": _ratio(s.get("sniper_kills"), rounds, 3),
         "sniper_kill_share": _ratio(s.get("sniper_kills"), kills, 2, 100),
+        "pistol_kills_per_round": _ratio(s.get("pistol_kills"), rounds, 3),
         "first_match_at": s.get("first_match_at"),
         "last_match_at": s.get("last_match_at"),
     }
@@ -473,6 +474,8 @@ DEFAULT_BENCHMARKS = {
     "enemies_flashed_per_round": {"p25": 0.12, "avg": 0.2, "p75": 0.3},
     "sniper_kill_share": {"p25": 2.0, "avg": 10.0, "p75": 25.0},
     "multikills_per_round": {"p25": 0.1, "avg": 0.13, "p75": 0.16},
+    # Убийства с пистолетов (пистолетки и эко). В базе среднее около 0.12 за раунд
+    "pistol_kills_per_round": {"p25": 0.1, "avg": 0.125, "p75": 0.15},
 }
 
 BENCHMARK_MIN_PLAYERS = 10

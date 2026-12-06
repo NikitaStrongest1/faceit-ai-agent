@@ -81,6 +81,7 @@
             </div>
             <div class="md"${r.error ? "" : " data-no-i18n"}>${App.md(App.prettyMaps(r.error ? ruleBasedPlan(ins) : r.advice))}</div>
           </div>
+          ${App.trainingBlock(ins.training)}
         </div>
         <div class="stack" style="gap:16px">
           <div class="card">

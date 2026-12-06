@@ -22,6 +22,7 @@ from services.faceit_api import FaceitAPIError, FaceitRateLimitError
 from services.faceit_import import PlayerNotFoundError, sync_player
 from services.insights import build_insights
 from services.match_details import MatchNotFoundError, get_scoreboard
+from services.training import load_catalog
 
 # Сколько матчей грузить при первом обращении к новому игроку.
 # Полная история: POST /api/players/{nickname}/sync?full=true
@@ -265,6 +266,13 @@ def match_details(match_id: str, nickname: str | None = Query(None, description=
     return _json(result)
 
 
+@app.get("/api/training/catalog")
+def training_catalog():
+    """Каталог тренировок Cybershoke и карт для гайда по раскидкам."""
+
+    return _json(load_catalog())
+
+
 @app.get("/api/benchmarks/{skill_level}")
 def benchmarks(skill_level: int):
     return _json(stats.get_benchmarks(skill_level))
@@ -313,6 +321,11 @@ def page_insights(nickname: str):
 @app.get("/compare", include_in_schema=False)
 def page_compare():
     return _page("compare")
+
+
+@app.get("/nades", include_in_schema=False)
+def page_nades():
+    return _page("nades")
 
 
 @app.get("/ai", include_in_schema=False)

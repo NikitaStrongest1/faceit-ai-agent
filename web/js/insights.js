@@ -125,6 +125,8 @@
         </div>
       </div>
 
+      ${d.training && d.training.focuses && d.training.focuses.length ? `<div class="section">${App.trainingBlock(d.training)}</div>` : ""}
+
       <div class="card section">
         <div class="card-head">
           <h2>Показатели против нормы уровня</h2>

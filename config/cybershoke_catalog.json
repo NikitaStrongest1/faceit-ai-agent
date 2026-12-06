@@ -1,0 +1,96 @@
+{
+  "_help": "Каталог тренировок. url: ссылка на режим или карту мастерской (null = заглушка «ссылка скоро»). image: ссылка на картинку или путь /static/img/training/<файл>; null = обложка, нарисованная сайтом.",
+  "site": "https://cybershoke.net/ru/cs2/servers",
+  "categories": {
+    "duels": {
+      "title": {"ru": "Дуэли и аим", "en": "Duels and aim"},
+      "goal": {"ru": "Выигрывать больше перестрелок один на один", "en": "Win more one-on-one fights"}
+    },
+    "pistols": {
+      "title": {"ru": "Пистолеты", "en": "Pistols"},
+      "goal": {"ru": "Больше убийств в пистолетных и эко-раундах", "en": "More kills in pistol and eco rounds"}
+    },
+    "utility": {
+      "title": {"ru": "Гранаты", "en": "Utility"},
+      "goal": {"ru": "Выучить раскидки и бросать гранаты с пользой", "en": "Learn lineups and get value from utility"}
+    },
+    "clutch": {
+      "title": {"ru": "Клатчи", "en": "Clutches"},
+      "goal": {"ru": "Чаще вытаскивать раунды в меньшинстве", "en": "Win more rounds when outnumbered"}
+    },
+    "entry": {
+      "title": {"ru": "Entry и префайры", "en": "Entry and prefires"},
+      "goal": {"ru": "Выигрывать первую дуэль при заходе на точку", "en": "Win the opening duel on site entries"}
+    }
+  },
+  "items": [
+    {
+      "id": "duels",
+      "category": "duels",
+      "kind": "mode",
+      "title": {"ru": "Дуэли 1v1", "en": "1v1 Duels"},
+      "description": {"ru": "Серверы дуэлей на Cybershoke: много коротких перестрелок подряд, учат первому выстрелу и контролю отдачи.", "en": "Cybershoke duel servers: many short fights in a row, train first-shot accuracy and recoil control."},
+      "url": "https://cybershoke.net/ru/cs2/servers/duels",
+      "image": null
+    },
+    {
+      "id": "dm",
+      "category": "duels",
+      "kind": "mode",
+      "title": {"ru": "Deathmatch", "en": "Deathmatch"},
+      "description": {"ru": "15–20 минут DM перед игрой: прицел на уровне головы, стрельба с места, короткие очереди.", "en": "15–20 minutes of DM before playing: crosshair at head level, shoot while stopped, short bursts."},
+      "url": "https://cybershoke.net/ru/cs2/servers/dm",
+      "image": null
+    },
+    {
+      "id": "pistoldm",
+      "category": "pistols",
+      "kind": "mode",
+      "title": {"ru": "Pistol DM", "en": "Pistol DM"},
+      "description": {"ru": "Deathmatch только на пистолетах: тап в голову из USP, Glock и Deagle, темп выстрелов.", "en": "Pistol-only deathmatch: head taps with USP, Glock and Deagle, shot timing."},
+      "url": "https://cybershoke.net/ru/cs2/servers/pistoldm",
+      "image": null
+    },
+    {
+      "id": "nade_guide",
+      "category": "utility",
+      "kind": "guide",
+      "title": {"ru": "Гайд по раскидкам", "en": "Lineup guide"},
+      "description": {"ru": "Раскидки смоков, молотовов и флешек по картам твоего пула. Выучи 2–3 на свою позицию на каждой карте.", "en": "Smoke, molotov and flash lineups for the maps you play. Learn 2–3 for your position on each map."},
+      "url": "/nades",
+      "image": null
+    },
+    {
+      "id": "clutch",
+      "category": "clutch",
+      "kind": "mode",
+      "title": {"ru": "Клатч-режим", "en": "Clutch mode"},
+      "description": {"ru": "Раунды 1vX: тренирует тайминги, игру по звуку и изоляцию дуэлей.", "en": "1vX rounds: trains timing, playing by sound and isolating duels."},
+      "url": "https://cybershoke.net/ru/cs2/servers/clutch",
+      "image": null
+    },
+    {
+      "id": "retake",
+      "category": "clutch",
+      "kind": "mode",
+      "title": {"ru": "Ретейки", "en": "Retakes"},
+      "description": {"ru": "Ретейк точки в меньшинстве и с бомбой на таймере: решения под давлением времени.", "en": "Retaking a site while outnumbered with the bomb ticking: decisions under time pressure."},
+      "url": "https://cybershoke.net/ru/cs2/servers/retake",
+      "image": null
+    },
+    {
+      "id": "prefire",
+      "category": "entry",
+      "kind": "workshop",
+      "title": {"ru": "Prefire-карты", "en": "Prefire maps"},
+      "description": {"ru": "Карты мастерской с ботами на стандартных позициях: учат префайрить углы при заходе на точку.", "en": "Workshop maps with bots in common spots: teach you to prefire angles when entering a site."},
+      "url": null,
+      "image": null
+    }
+  ],
+  "nades": {
+    "source": "https://cs2nades.gg",
+    "maps": ["de_mirage", "de_inferno", "de_dust2", "de_ancient", "de_nuke", "de_anubis", "de_overpass", "de_vertigo"],
+    "url": "https://cs2nades.gg/map/{map}"
+  }
+}

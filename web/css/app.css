@@ -1144,3 +1144,66 @@ table.data tr.me td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
 .team-card .gh-role { color: var(--muted); font-size: 13px; margin-top: 2px; }
 .team-card .gh-link { display: inline-flex; align-items: center; gap: 6px; color: var(--orange); font-size: 13px; font-weight: 700; }
 .team-card .gh-link svg { width: 16px; height: 16px; }
+
+/* ---------- тренировки на Cybershoke ---------- */
+
+.train .card-head h2 { display: flex; gap: 8px; align-items: center; }
+.train .card-head h2 svg { width: 20px; height: 20px; color: var(--orange); }
+.train-focus-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.train-focus-head h3 { font-size: 17px; margin: 0 4px 0 0; display: flex; gap: 8px; align-items: center; }
+.train-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--orange); }
+.train-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+
+.train-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  color: var(--text);
+  text-decoration: none;
+  transition: transform .15s, border-color .15s;
+}
+a.train-card:hover { transform: translateY(-2px); border-color: var(--orange); }
+.train-card.soon { opacity: .75; }
+
+.train-cover {
+  position: relative;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  --c1: #ff5500; --c2: #2a0f00;
+  background: radial-gradient(circle at 80% 20%, var(--c1) 0%, transparent 60%),
+              linear-gradient(135deg, var(--c2) 0%, #0d0d0f 100%);
+}
+.train-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.train-cover.has-img::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0,0,0,.8), transparent 70%); }
+.train-cover .ic { width: 64px; height: 64px; color: rgba(255,255,255,.85); transform: translateX(40px); opacity: .9; }
+.train-cover .ic svg { width: 100%; height: 100%; }
+.train-cover .kind, .train-cover .name { position: absolute; left: 12px; z-index: 1; }
+.train-cover .kind { top: 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; font-weight: 700; color: rgba(255,255,255,.75); }
+.train-cover .name { bottom: 10px; font-size: 18px; font-weight: 800; text-shadow: 0 2px 8px rgba(0,0,0,.6); }
+.train-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.train-body p { margin: 0; font-size: 13px; color: var(--text-2); flex: 1; }
+.train-body .go { display: inline-flex; gap: 6px; align-items: center; color: var(--orange-2); font-weight: 700; font-size: 13px; }
+.train-body .go svg { width: 14px; height: 14px; }
+a.tag svg { width: 12px; height: 12px; vertical-align: -1px; }
+
+.c-duels { --c1: #ff5500; --c2: #3a1200; }
+.c-pistols { --c1: #ffc233; --c2: #3a2a00; }
+.c-utility { --c1: #3ddc84; --c2: #003a1e; }
+.c-clutch { --c1: #4fa8ff; --c2: #00203a; }
+.c-entry { --c1: #ff4d5e; --c2: #3a0008; }
+.train-dot.c-duels { background: #ff5500; }
+.train-dot.c-pistols { background: #ffc233; }
+.train-dot.c-utility { background: #3ddc84; }
+.train-dot.c-clutch { background: #4fa8ff; }
+.train-dot.c-entry { background: #ff4d5e; }
+
+/* гайд по раскидкам */
+.nade-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.nade-map .train-cover { height: 110px; }
+.nade-map.mine { border-color: var(--orange); }

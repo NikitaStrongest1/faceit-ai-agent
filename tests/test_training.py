@@ -1,0 +1,96 @@
+import json
+
+from services import ai_tools
+from services.ai_analysis import build_prompt
+from services.insights import rate_metrics
+from services.stats_service import DEFAULT_BENCHMARKS
+from services.training import detect_focuses, load_catalog, nade_maps, training_plan
+
+NORMAL = {m: b["avg"] for m, b in DEFAULT_BENCHMARKS.items()}
+
+
+def focuses(**overrides):
+    stats = {**NORMAL, "clutch_1v1": {"count": 10}, "clutch_1v2": {"count": 10}, **overrides}
+    return detect_focuses(stats, rate_metrics(stats, DEFAULT_BENCHMARKS))
+
+
+def categories(result):
+    return [f["category"] for f in result]
+
+
+def test_weak_duels():
+    result = focuses(kd=0.7)
+    assert categories(result) == ["duels"]
+    assert result[0]["relative"] is False
+    assert result[0]["reasons"][0]["metric"] == "kd"
+
+
+def test_weakest_first():
+    result = focuses(hs_percent=40.0, clutch_1v1_win_rate=10.0, utility_damage_per_round=2.0)
+    assert categories(result) == ["clutch", "utility", "duels"]
+
+
+def test_entry_and_pistols():
+    assert categories(focuses(entry_win_rate=30.0)) == ["entry"]
+    assert categories(focuses(pistol_kills_per_round=0.05)) == ["pistols"]
+
+
+def test_clutch_needs_attempts():
+    stats = {**NORMAL, "clutch_1v1_win_rate": 0.0, "clutch_1v1": {"count": 2},
+             "clutch_1v2_win_rate": 20.0, "clutch_1v2": {"count": 2}}
+    assert "clutch" not in categories(detect_focuses(stats, rate_metrics(stats, DEFAULT_BENCHMARKS)))
+
+
+def test_no_weakness_gives_one_relative_focus():
+    result = focuses(kd=1.1)
+    assert len(result) == 1
+    assert result[0]["relative"] is True
+
+
+def test_catalog_covers_every_category():
+    catalog = load_catalog()
+    for category in catalog["categories"]:
+        assert any(i["category"] == category for i in catalog["items"]), category
+    for item in catalog["items"]:
+        assert item["category"] in catalog["categories"]
+        assert set(item["title"]) == {"ru", "en"}
+
+
+def test_plan_has_cards_and_nade_maps():
+    stats = {**NORMAL, "utility_per_round": 0.1}
+    maps = [{"map": "de_nuke", "matches": 3}, {"map": "de_mirage", "matches": 9},
+            {"map": "de_train", "matches": 20}]
+    plan = training_plan(stats, rate_metrics(stats, DEFAULT_BENCHMARKS), maps)
+    focus = plan["focuses"][0]
+    assert focus["category"] == "utility"
+    assert focus["items"][0]["id"] == "nade_guide"
+    assert [m["map"] for m in focus["nade_maps"]] == ["de_mirage", "de_nuke"]
+    assert focus["nade_maps"][0]["url"] == "https://cs2nades.gg/map/mirage"
+
+
+def test_nade_maps_without_stats():
+    assert len(nade_maps([])) == 3
+
+
+def test_prompt_mentions_training():
+    stats = {**NORMAL, "kd": 0.7}
+    plan = training_plan(stats, rate_metrics(stats, DEFAULT_BENCHMARKS))
+    prompt = build_prompt({"filter": {"nickname": "t"}}, {"training": plan}, [])
+    assert "Дуэли и аим" in prompt and "Deathmatch" in prompt
+
+
+def test_tool_definitions_and_errors(monkeypatch):
+    names = {t["name"] for t in ai_tools.tool_definitions()}
+    assert names == {"get_player_stats", "get_map_stats", "compare_periods",
+                     "get_recent_matches", "get_match"}
+
+    monkeypatch.setattr(ai_tools.stats, "get_stats", lambda f: {"kd": 1.2, "secret": 1, "matches": 5})
+    out = json.loads(ai_tools.run_tool("get_player_stats", '{"nickname": "x", "last_n": 5}'))
+    assert out["kd"] == 1.2 and "secret" not in out
+
+    def missing(f):
+        raise ai_tools.stats.PlayerNotInDatabaseError("x")
+
+    monkeypatch.setattr(ai_tools.stats, "get_stats", missing)
+    assert "error" in json.loads(ai_tools.run_tool("get_player_stats", '{"nickname": "x"}'))
+    assert "error" in json.loads(ai_tools.run_tool("nope", "{}"))

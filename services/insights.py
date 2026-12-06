@@ -7,6 +7,8 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from services.training import training_plan
+
 
 ABOVE = "above"
 NORMAL = "normal"
@@ -37,6 +39,7 @@ METRIC_NAMES = {
     "flash_success_rate": "успешность флешек",
     "enemies_flashed_per_round": "ослеплённых врагов за раунд",
     "sniper_kill_share": "доля убийств со снайперки",
+    "pistol_kills_per_round": "убийств с пистолетов за раунд",
     "multikills_per_round": "мультикиллы за раунд",
 }
 
@@ -257,6 +260,7 @@ def build_insights(stats, benchmarks, map_stats=None, top_n=3):
             "note": f"Нужно хотя бы {MIN_MATCHES} матчей по выбранному фильтру.",
             "strengths": [], "weaknesses": [], "roles": [],
             "ratings": {}, "maps": map_advice(map_stats or []),
+            "training": {"focuses": []},
         }
 
     ratings = rate_metrics(stats, benchmarks["metrics"])
@@ -315,4 +319,5 @@ def build_insights(stats, benchmarks, map_stats=None, top_n=3):
         "roles": [t for t in triggered if t["kind"] == "role"],
         "ratings": ratings,
         "maps": map_advice(map_stats or []),
+        "training": training_plan(stats, ratings, map_stats),
     }

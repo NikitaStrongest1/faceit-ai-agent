@@ -149,6 +149,7 @@ def test_players_list(client, monkeypatch):
     ("/player/tester/match/1-abc", "match.js"),
     ("/compare?a=one&b=two", "compare.js"),
     ("/ai?id=abc", "ai.js"),
+    ("/nades", "nades.js"),
 ])
 def test_site_pages(client, path, script):
     r = client.get(path)

@@ -161,6 +161,7 @@
       ["matches", p ? p + "/matches" + q : "", "Матчи"],
       ["maps", p ? p + "/maps" + q : "", "Карты"],
       ["insights", p ? p + "/insights" + q : "", "Сильные стороны"],
+      ["nades", "/nades", "Раскидки"],
       ["compare", "/compare" + (nick ? "?a=" + encodeURIComponent(nick) : ""), "Сравнение"],
       ["ai", "/ai", "ИИ-инсайты"],
     ];
@@ -1088,6 +1089,64 @@
     utility_success_rate: ["Успешность гранат", 1, "%"], flashes_per_round: ["Флешек за раунд", 3],
     flash_success_rate: ["Успешность флешек", 1, "%"], enemies_flashed_per_round: ["Ослеплено за раунд", 3],
     sniper_kills_per_round: ["AWP-убийств за раунд", 3], sniper_kill_share: ["Доля AWP-убийств", 1, "%"],
+    pistol_kills_per_round: ["Убийств с пистолетов за раунд", 3],
+  };
+
+  // ---------- тренировки на Cybershoke ----------
+
+  const TRAIN_ICONS = {
+    duels: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3"><circle cx="32" cy="32" r="20"/><circle cx="32" cy="32" r="9"/><path d="M32 4v14M32 46v14M4 32h14M46 32h14"/></svg>',
+    pistols: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M8 20h44v10H30l-4 4v4l-4 12H12l4-14-8-6V20Z"/><path d="M26 34h8"/><path d="M52 20v-4H40"/></svg>',
+    utility: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><rect x="20" y="22" width="24" height="34" rx="10"/><path d="M26 22v-8h12v8M38 14l10-6M44 30h6"/></svg>',
+    clutch: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M32 6 52 14v16c0 13-9 22-20 28C21 52 12 43 12 30V14L32 6Z"/><path d="M32 22v12l7 5"/></svg>',
+    entry: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M38 8h14v48H38"/><path d="M8 32h30M28 20l12 12-12 12"/></svg>',
+  };
+  App.trainIcons = TRAIN_ICONS;
+  const KIND_LABEL = { mode: "Режим Cybershoke", workshop: "Карта мастерской", guide: "Гайд на сайте" };
+
+  /** Текст из каталога на текущем языке ({ru, en} или строка). */
+  App.tr = (v) => (v && typeof v === "object" ? v[App.lang] || v.ru : v || "");
+
+  function trainCover(item, category) {
+    const img = item.image ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : `<span class="ic">${TRAIN_ICONS[category] || ""}</span>`;
+    return `<div class="train-cover c-${esc(category)}${item.image ? " has-img" : ""}">${img}
+      <span class="kind">${esc(KIND_LABEL[item.kind] || "")}</span>
+      <span class="name" data-no-i18n>${esc(App.tr(item.title))}</span></div>`;
+  }
+
+  function trainCard(item, category) {
+    const external = item.url && /^https?:/.test(item.url);
+    const body = `${trainCover(item, category)}
+      <div class="train-body">
+        <p data-no-i18n>${esc(App.tr(item.description))}</p>
+        ${item.url ? `<span class="go">${external ? "Открыть" : "Перейти"} ${I.open}</span>` : '<span class="tag norm">ссылка скоро</span>'}
+      </div>`;
+    return item.url
+      ? `<a class="train-card" href="${esc(item.url)}"${external ? ' target="_blank" rel="noopener"' : ""}>${body}</a>`
+      : `<div class="train-card soon">${body}</div>`;
+  }
+
+  /** Блок «Что тренировать на Cybershoke» по training из /insights. */
+  App.trainingBlock = function (training) {
+    const focuses = (training && training.focuses) || [];
+    if (!focuses.length) return "";
+    return `<div class="card train">
+      <div class="card-head"><h2>${I.target} Что тренировать на Cybershoke</h2></div>
+      <div class="stack" style="gap:18px">
+      ${focuses.map((f) => `
+        <div class="train-focus">
+          <div class="train-focus-head">
+            <h3><span class="train-dot c-${esc(f.category)}"></span><span data-no-i18n>${esc(App.tr(f.title))}</span></h3>
+            ${f.relative ? '<span class="tag norm">относительно слабее</span>' : '<span class="tag bad">ниже нормы</span>'}
+            ${(f.reasons || []).map((r) => `<span class="tag norm">${esc(App.metricLabel(r.metric))}: ${esc(App.metricValue(r.metric, r.value))} · норма от ${esc(App.metricValue(r.metric, r.p25))}</span>`).join("")}
+          </div>
+          <p class="sub" style="margin:6px 0 12px;font-size:14px" data-no-i18n>${esc(App.tr(f.goal))}</p>
+          <div class="train-grid">${(f.items || []).map((i) => trainCard(i, f.category)).join("")}</div>
+          ${(f.nade_maps || []).length ? `<div class="filter-chips" style="margin-top:12px">
+            <span class="muted" style="font-size:13px">Раскидки для твоих карт:</span>
+            ${f.nade_maps.map((m) => `<a class="tag orange" href="${esc(m.url)}" target="_blank" rel="noopener">${esc(mapName(m.map))}${m.matches ? ` · ${m.matches}` : ""} ${I.open}</a>`).join("")}</div>` : ""}
+        </div>`).join("")}
+      </div></div>`;
   };
 
   App.metricLabel = (k) => (App.METRICS[k] || [k])[0];
