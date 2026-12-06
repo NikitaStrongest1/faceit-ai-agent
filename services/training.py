@@ -29,9 +29,15 @@ CLUTCH_ATTEMPTS_KEY = {
 }
 
 
-@lru_cache(maxsize=1)
-def load_catalog():
+@lru_cache(maxsize=4)
+def _read_catalog(mtime_ns):
     return json.loads(CATALOG_PATH.read_text("utf-8"))
+
+
+def load_catalog():
+    """Каталог перечитывается, когда файл изменился: перезапуск сервера не нужен."""
+
+    return _read_catalog(CATALOG_PATH.stat().st_mtime_ns)
 
 
 def _usable(metric, stats, ratings):
