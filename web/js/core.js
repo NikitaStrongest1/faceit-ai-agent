@@ -1088,9 +1088,9 @@
     entry_rate: ["Частота entry", 3], entry_win_rate: ["Успешность entry", 1, "%"],
     first_kills_per_round: ["Первых убийств за раунд", 3],
     clutch_1v1_win_rate: ["Клатчи 1v1", 1, "%"], clutch_1v2_win_rate: ["Клатчи 1v2", 1, "%"],
-    utility_per_round: ["Гранат за раунд", 3], utility_damage_per_round: ["Урон гранатами за раунд", 2],
-    utility_success_rate: ["Успешность гранат", 1, "%"], flashes_per_round: ["Флешек за раунд", 3],
-    flash_success_rate: ["Успешность флешек", 1, "%"], enemies_flashed_per_round: ["Ослеплено за раунд", 3],
+    utility_per_match: ["Гранат за матч", 1], utility_damage_per_match: ["Урон гранатами за матч", 0],
+    utility_success_rate: ["Успешность гранат", 1, "%"], flashes_per_match: ["Флешек за матч", 1],
+    flash_success_rate: ["Успешность флешек", 1, "%"], enemies_flashed_per_match: ["Ослеплено за матч", 1],
     sniper_kills_per_round: ["AWP-убийств за раунд", 3], sniper_kill_share: ["Доля AWP-убийств", 1, "%"],
     pistol_kills_per_round: ["Убийств с пистолетов за раунд", 3],
   };
@@ -1136,19 +1136,41 @@
   }
 
   /** Блок «Что тренировать на Cybershoke» по training из /insights. */
-  App.trainingBlock = function (training, aiTraining) {
-    const focuses = (training && training.focuses) || [];
+  /**
+   * Блок «Что тренировать на Cybershoke».
+   * opts.warmup — разминка в DM от ИИ; opts.onlyAI — показывать только категории, выбранные ИИ
+   * (ответ на конкретный вопрос).
+   */
+  App.trainingBlock = function (training, aiTraining, opts) {
+    opts = opts || {};
+    const catalog = App.trainingCatalog;
     const ai = {};
     (aiTraining || []).forEach((t) => { (ai[t.category] = ai[t.category] || []).push(t); });
-    if (!focuses.length) return "";
+    let focuses = (training && training.focuses) || [];
+    if (opts.onlyAI) focuses = focuses.filter((f) => ai[f.category]);
+    // ИИ выбрал категорию, которую правила не отметили: берём её из каталога
+    Object.keys(ai).forEach((cat) => {
+      if (focuses.some((f) => f.category === cat) || !catalog || !catalog.categories[cat]) return;
+      focuses = focuses.concat([{ category: cat, relative: true, reasons: [], aiOnly: true,
+        title: catalog.categories[cat].title, goal: catalog.categories[cat].goal }]);
+    });
+    const dm = catalog && catalog.items.find((i) => i.id === "dm");
+    const warm = opts.warmup && opts.warmup.focus && dm ? `
+        <div class="train-focus warmup">
+          <div class="train-focus-head"><h3><span class="train-dot c-duels"></span>Разминка перед игрой</h3><span class="tag orange">основа</span></div>
+          <div class="warm-row">${trainCard(dm, "duels")}
+            <div class="warm-text"><span class="tag orange">${esc(opts.warmup.minutes)} мин</span>
+              <p data-no-i18n>${esc(opts.warmup.focus)}</p></div></div>
+        </div>` : "";
+    if (!focuses.length && !warm) return "";
     return `<div class="card train">
       <div class="card-head"><h2>${I.target} Что тренировать на Cybershoke</h2></div>
-      <div class="stack" style="gap:18px">
+      <div class="stack" style="gap:18px">${warm}
       ${focuses.map((f) => `
         <div class="train-focus">
           <div class="train-focus-head">
             <h3><span class="train-dot c-${esc(f.category)}"></span><span data-no-i18n>${esc(App.tr(f.title))}</span></h3>
-            ${f.relative ? '<span class="tag norm">относительно слабее</span>' : '<span class="tag bad">ниже нормы</span>'}
+            ${f.aiOnly ? '<span class="tag orange">совет ИИ</span>' : f.relative ? '<span class="tag norm">относительно слабее</span>' : '<span class="tag bad">ниже нормы</span>'}
             ${(f.reasons || []).map((r) => `<span class="tag norm">${esc(App.metricLabel(r.metric))}: ${esc(App.metricValue(r.metric, r.value))} · норма от ${esc(App.metricValue(r.metric, r.p25))}</span>`).join("")}
           </div>
           <p class="sub" style="margin:6px 0 12px;font-size:14px" data-no-i18n>${esc(App.tr(f.goal))}</p>

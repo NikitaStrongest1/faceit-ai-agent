@@ -174,9 +174,9 @@
         <div class="mini-stats" style="margin-top:18px">
           <div><div class="l">Entry за раунд</div><div class="v">${fmt(s.entry_rate, 2)}</div></div>
           <div><div class="l">Первые убийства / раунд</div><div class="v">${fmt(s.first_kills_per_round, 2)}</div></div>
-          <div><div class="l">Урон гранат / раунд</div><div class="v">${fmt(s.utility_damage_per_round, 1)}</div></div>
-          <div><div class="l">Флешек / раунд</div><div class="v">${fmt(s.flashes_per_round, 2)}</div></div>
-          <div><div class="l">Ослеплено / раунд</div><div class="v">${fmt(s.enemies_flashed_per_round, 2)}</div></div>
+          <div><div class="l">Урон гранат / матч</div><div class="v">${fmt(s.utility_damage_per_match, 0)}</div></div>
+          <div><div class="l">Флешек / матч</div><div class="v">${fmt(s.flashes_per_match, 1)}</div></div>
+          <div><div class="l">Ослеплено / матч</div><div class="v">${fmt(s.enemies_flashed_per_match, 1)}</div></div>
           <div><div class="l">Убийств за матч</div><div class="v">${fmt(s.kills_per_match, 1)}</div></div>
         </div>
       </div>

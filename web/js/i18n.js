@@ -59,17 +59,17 @@
     // метрики
     "Убийств за матч": "Kills per match", "Смертей за раунд": "Deaths per round", "Ассистов за раунд": "Assists per round",
     "убийств за раунд": "kills per round", "Успешность entry": "Entry success", "Частота entry": "Entry rate",
-    "Первых убийств за раунд": "First kills per round", "Гранат за раунд": "Utility per round",
-    "Урон гранатами за раунд": "Utility damage per round", "Успешность гранат": "Utility success",
-    "Флешек за раунд": "Flashes per round", "Успешность флешек": "Flash success",
-    "Ослеплено за раунд": "Enemies flashed per round", "Доля AWP-убийств": "AWP kill share",
+    "Первых убийств за раунд": "First kills per round", "Гранат за матч": "Utility per match",
+    "Урон гранатами за матч": "Utility damage per match", "Успешность гранат": "Utility success",
+    "Флешек за матч": "Flashes per match", "Успешность флешек": "Flash success",
+    "Ослеплено за матч": "Enemies flashed per match", "Доля AWP-убийств": "AWP kill share",
     "Мультикиллы за раунд": "Multikills per round", "Мультикиллы": "Multikills",
     "Клатчи 1v1 / 1v2": "Clutches 1v1 / 1v2", "Клатчи 1v1": "Clutches 1v1", "Клатчи 1v2": "Clutches 1v2", "Клатчи": "Clutches",
     "Хедшоты": "Headshots", "Первые убийства / раунд": "First kills / round", "Первые убийства": "First kills",
-    "Ослеплено / раунд": "Flashed / round", "Ослеплено": "Flashed", "Флешек / раунд": "Flashes / round",
+    "Ослеплено / матч": "Flashed / match", "Ослеплено": "Flashed", "Флешек / матч": "Flashes / match",
     "Флешки / ослеплено": "Flashes / flashed", "Флешки": "Flashes", "Гранаты": "Utility",
     "Успешные гранаты": "Successful utility", "Успешные флешки": "Successful flashes",
-    "Урон гранатами": "Utility damage", "Урон гранат / раунд": "Utility dmg / round", "Урон гранат": "Utility dmg",
+    "Урон гранатами": "Utility damage", "Урон гранат / матч": "Utility dmg / match", "Урон гранат": "Utility dmg",
     "Убийства и смерти": "Kills and deaths", "Убийства: команда игрока": "Kills: player's team",
     "Убийства: соперники": "Kills: opponents", "Убийства": "Kills", "Смерти": "Deaths",
     "Успешность, %": "Success, %", "Основные показатели": "Key stats", "Показатель": "Stat", "Разница": "Difference",
@@ -181,8 +181,8 @@
     "Точный прицел": "Accurate aim",
     "Высокий процент хедшотов: прицел на уровне головы поставлен хорошо": "High headshot percentage: your crosshair sits at head level",
     "Мало используешь гранаты": "Not enough utility",
-    "Мало гранат за раунд и мало урона ими. Выучи 2–3 раскидки на каждую свою позицию и покупай полный набор, когда есть деньги":
-      "Few grenades per round and little damage with them. Learn 2–3 lineups for each of your positions and buy a full set when you have money",
+    "Мало гранат за матч и мало урона ими. Выучи 2–3 раскидки на каждую свою позицию и покупай полный набор, когда есть деньги":
+      "Few grenades per match and little damage with them. Learn 2–3 lineups for each of your positions and buy a full set when you have money",
     "Сильные гранаты": "Strong utility",
     "Наносишь много урона гранатами, хорошо используешь молотовы и HE": "You deal a lot of utility damage and use molotovs and HE well",
     "Хорошая поддержка": "Good support",
@@ -216,9 +216,9 @@
       "No obvious problems, but this stat is lower than the rest relative to your level norm. It is the easiest place to start improving",
     "убийств за раунд (K/R)": "kills per round (K/R)", "частота entry": "entry rate", "успешность entry": "entry success",
     "первых убийств за раунд": "first kills per round", "клатчи 1v1": "clutches 1v1", "клатчи 1v2": "clutches 1v2",
-    "гранат за раунд": "utility per round", "урон гранатами за раунд": "utility damage per round",
-    "успешность гранат": "utility success", "флешек за раунд": "flashes per round", "успешность флешек": "flash success",
-    "ослеплённых врагов за раунд": "enemies flashed per round", "доля убийств со снайперки": "sniper kill share",
+    "гранат за матч": "utility per match", "урон гранатами за матч": "utility damage per match",
+    "успешность гранат": "utility success", "флешек за матч": "flashes per match", "успешность флешек": "flash success",
+    "ослеплённых врагов за матч": "enemies flashed per match", "доля убийств со снайперки": "sniper kill share",
     "мультикиллы за раунд": "multikills per round",
 
     // сравнение
@@ -297,6 +297,8 @@
     "лучше нормы →": "above norm →", "Мало данных по картам.": "Not enough map data.",
     "Норма уровня:": "Level norm:", "норма": "norm",
 
+    "Разминка перед игрой": "Warm-up before playing", "основа": "base", "совет ИИ": "AI pick",
+    "Стрельба с места, прицел на уровне головы, короткие очереди.": "Shoot while stopped, crosshair at head level, short bursts.",
     // тренировки на Cybershoke и раскидки
     "Что тренировать на Cybershoke": "What to train on Cybershoke",
     "Режим Cybershoke": "Cybershoke mode", "Карта мастерской": "Workshop map", "Гайд на сайте": "Site guide",

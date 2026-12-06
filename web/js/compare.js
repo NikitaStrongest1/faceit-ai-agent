@@ -10,7 +10,7 @@
 
   const A = "#ff5500", B = "#4fa8ff";
   const DUEL = ["win_rate", "kd", "adr", "hs_percent", "kr", "entry_win_rate", "first_kills_per_round",
-    "clutch_1v1_win_rate", "utility_damage_per_round", "flash_success_rate", "multikills_per_round"];
+    "clutch_1v1_win_rate", "utility_damage_per_match", "flash_success_rate", "multikills_per_round"];
 
   const iso = (d) => d.toISOString().slice(0, 10);
   const daysAgo = (n) => iso(new Date(Date.now() - n * 86400000));
@@ -108,7 +108,7 @@
   ];
   const PER_ROUND = [
     ["first_kills_per_round", "Первые убийства"], ["multikills_per_round", "Мультикиллы"],
-    ["flashes_per_round", "Флешки"], ["enemies_flashed_per_round", "Ослеплено"],
+    ["flashes_per_match", "Флешки"], ["enemies_flashed_per_match", "Ослеплено"],
   ];
 
   /** Ключевые показатели цифрами: лучшее значение в зелёной плашке, худшее в красной. */

@@ -1249,3 +1249,7 @@ a.tag svg { width: 12px; height: 12px; vertical-align: -1px; }
 .plan-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); cursor: pointer; font-size: 14px; }
 .plan-item input { accent-color: var(--orange); width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
 .plan-item.done span { text-decoration: line-through; color: var(--muted); }
+
+.warm-row { display: grid; grid-template-columns: minmax(220px, 280px) 1fr; gap: 16px; align-items: center; margin-top: 10px; }
+.warm-text p { margin: 8px 0 0; font-size: 15px; }
+@media (max-width: 760px) { .warm-row { grid-template-columns: 1fr; } }

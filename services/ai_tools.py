@@ -16,8 +16,8 @@ MAX_MATCHES = 20
 STAT_FIELDS = (
     "matches", "rounds", "win_rate", "kd", "kr", "adr", "hs_percent",
     "entry_rate", "entry_win_rate", "first_kills_per_round",
-    "clutch_1v1_win_rate", "clutch_1v2_win_rate", "utility_per_round",
-    "utility_damage_per_round", "flash_success_rate", "sniper_kill_share",
+    "clutch_1v1_win_rate", "clutch_1v2_win_rate", "utility_per_match",
+    "utility_damage_per_match", "flash_success_rate", "sniper_kill_share",
 )
 MATCH_FIELDS = ("match_id", "map", "finished_at", "result", "player_score", "opponent_score",
                 "kills", "deaths", "kd", "adr", "hs_percent", "entry_count", "entry_wins")

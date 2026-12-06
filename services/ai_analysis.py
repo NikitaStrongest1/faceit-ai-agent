@@ -23,7 +23,7 @@ load_dotenv(BASE_DIR / ".env", override=True)
 DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_REASONING_EFFORT = "low"
 CACHE_HOURS = 24
-PROMPT_VERSION = 3
+PROMPT_VERSION = 5
 MAX_TOOL_ROUNDS = 4
 
 
@@ -31,57 +31,93 @@ class AIUnavailableError(Exception):
     """Нет ключа OpenAI, ключ недействителен или сервис недоступен."""
 
 
-SYSTEM_PROMPT = """Ты тренер и аналитик CS2 на FACEIT. Отвечай на русском языке.
-Опирайся только на переданные цифры и ярлыки. Не придумывай данные.
-Пиши конкретно: что делать на тренировке и в матчах, с цифрами игрока.
-Тренировки советуй на Cybershoke: режимы (дуэли, клатчи) и категории карт мастерской
-(aim-карты, prefire-карты), Pistol DM для пистолетов, ретейки для клатчей;
-по гранатам отправляй в гайд по раскидкам на сайте. Не выдумывай конкретные названия
-карт мастерской и ссылки: называй режим или категорию, карточки со ссылками сайт покажет сам.
-Если для ответа на вопрос не хватает данных, вызови функции: статистика игрока,
-статистика по картам, сравнение периодов, последние матчи, детали матча."""
+SYSTEM_PROMPT = """Ты личный тренер и аналитик CS2 на FACEIT. Отвечай на русском языке.
+Опирайся только на переданные цифры. Не придумывай данные.
 
-USER_TEMPLATE = """Данные игрока {nickname} (фильтр: {filter}).
+Как анализировать:
+- Ищи причины и связи между показателями, а не пересказывай их. Примеры: высокий ADR при
+  низком K/R значит, что игрок не добивает; частые entry с низкой успешностью значат выходы
+  без поддержки; хороший K/D при низком win rate значит, что импакт не превращается в раунды.
+- Сравнивай форму последних 10 матчей с выбранным периодом: что растёт, что падает.
+- Смотри на разницу между картами и на конкретные матчи.
+- Сильные стороны и зоны роста определяй сам по цифрам и норме уровня (p25–p75),
+  а не по списку правил. Каждый вывод подкрепляй цифрой игрока.
+- Без общих фраз вроде «играй от команды»: совет должен быть привязан к цифре и к ситуации.
+- Пиши коротко: сайт показывает ответ карточками и графиками.
 
-Статистика:
+Тренировки на Cybershoke:
+- Основа почти любого ответа: разминка в Deathmatch (DM) перед игрой; укажи минуты и что
+  отрабатывать в DM исходя из слабых мест (в поле warmup).
+- Дополнительно по слабому месту: дуэли 1v1 и HSDM для стрельбы, Pistol DM для пистолетов,
+  клатч-режим и ретейки для клатчей, prefire-карты мастерской для entry,
+  гайд по раскидкам на сайте для гранат. Ссылки и названия карт сайт покажет сам.
+
+Гранаты оценивай за матч (utility_damage_per_match и т.п.), а не за раунд.
+Если вопрос про конкретную карту, период или матч, сначала вызови функции с этим фильтром
+(например, get_player_stats и get_recent_matches с map), чтобы ответ опирался на полные
+показатели именно этой карты: entry, клатчи, гранаты, HS, а не только win rate.
+Сравни их с общими показателями игрока и назови, чем карта отличается.
+Вызывай функции с тем же фильтром, что у игрока (last_n, даты), если вопрос не про другой период.
+Функции: статистика игрока с фильтром, статистика по картам, сравнение периодов,
+последние матчи, детали матча."""
+
+USER_TEMPLATE = """Игрок {nickname}, уровень {level}, ELO {elo}. Фильтр: {filter}.
+
+Статистика за период (гранаты и флешки за матч):
 {stats}
 
-Сравнение с нормой для уровня (above / normal / below):
+Показатели против нормы уровня (value, level: above/normal/below, p25, avg, p75):
 {ratings}
 
-Найденные правилами сильные стороны: {strengths}
-Зоны роста: {weaknesses}
-Роли: {roles}
+Форма: последние 10 матчей против всего периода:
+{form}
 
-Статистика по картам:
+Последние матчи (новые первыми):
+{recent}
+
+По картам:
 {maps}
-Совет по картам от правил: {map_note}
 
-Слабые места и тренировки на Cybershoke (по правилам):
-{training}
+Слабые места по правилам (подсказка для тренировок Cybershoke): {training}
 
 {question_block}
 Ответ коротким JSON по схеме, сайт сам нарисует графики:
-- score: оценка от 1 до 10; verdict: одна фраза до 20 слов, почему такая оценка.
-- answer: если есть вопрос, ответ на него в 1–3 коротких предложениях с цифрами, иначе пусто.
-- strengths: до 3 сильных сторон: title (2–4 слова), metric (ключ показателя из статистики,
-  например kd, или пусто), note (до 12 слов с цифрой).
-- weaknesses: до 3 зон роста: title, metric, problem (до 12 слов с цифрой),
-  tips: 1–2 совета, каждый до 15 слов.
-- maps: pick и ban (ключи карт, например de_mirage), note до 15 слов.
-- training: для слабых мест из списка Cybershoke выше: category (ключ категории),
-  minutes (сколько минут за подход), focus (на что смотреть, до 12 слов).
-- plan: 3–5 пунктов на 10 матчей, каждый до 12 слов."""
+- score: оценка от 1 до 10; verdict: одна фраза до 20 слов с главным выводом.
+- answer: {answer_rule}
+- metrics: 3–8 ключей показателей, которые нужны для ответа (график покажет только их).
+- strengths: до 3 сильных сторон, которые ты сам видишь в цифрах: title (2–4 слова),
+  metric (ключ показателя или пусто), note (до 14 слов: цифра и почему это важно).
+- weaknesses: до 3 зон роста: title, metric, problem (до 14 слов: цифра и причина),
+  tips: 1–2 конкретных совета до 15 слов.
+- maps: pick и ban (ключи карт, например de_mirage), note до 15 слов; пусто, если не относится к ответу.
+- warmup: разминка в DM: minutes и focus (что отрабатывать, до 12 слов).
+- training: режимы Cybershoke под слабые места: category, minutes, focus (до 12 слов).
+- plan: 3–5 пунктов на 10 матчей, каждый до 12 слов.
+{relevance_rule}"""
 
+QUESTION_RULES = (
+    "главный блок: прямой ответ на вопрос в 2–4 предложениях, с причинами и цифрами.",
+    "Есть вопрос, поэтому в strengths, weaknesses, maps, training и plan оставляй только то, "
+    "что относится к вопросу; остальное оставь пустым. metrics тоже только по теме вопроса.",
+)
+FULL_RULES = (
+    "пусто (вопроса нет).",
+    "Вопроса нет: дай полный разбор по всем блокам.",
+)
 
 STAT_KEYS = (
-    "matches", "rounds", "win_rate", "kd", "kr", "adr", "hs_percent",
-    "entry_rate", "entry_win_rate", "first_kills_per_round",
-    "clutch_1v1", "clutch_1v2", "utility_per_round", "utility_damage_per_round",
-    "utility_success_rate", "flashes_per_round", "flash_success_rate",
-    "enemies_flashed_per_round", "sniper_kill_share", "multikills_per_round",
+    "matches", "rounds", "win_rate", "kd", "kr", "adr", "hs_percent", "kills_per_match",
+    "deaths_per_round", "entry_rate", "entry_win_rate", "first_kills_per_round",
+    "clutch_1v1", "clutch_1v2", "utility_per_match", "utility_damage_per_match",
+    "utility_success_rate", "flashes_per_match", "flash_success_rate",
+    "enemies_flashed_per_match", "sniper_kill_share", "multikills_per_round",
     "mvps_per_match", "pistol_kills_per_round",
 )
+FORM_KEYS = ("win_rate", "kd", "adr", "hs_percent", "entry_win_rate", "utility_damage_per_match")
+MAP_KEYS = ("map", "matches", "win_rate", "kd", "adr", "hs_percent", "entry_win_rate",
+            "utility_damage_per_match")
+MATCH_KEYS = ("map", "result", "player_score", "opponent_score", "kills", "deaths", "adr",
+              "hs_percent", "entry_count", "entry_wins", "utility_damage")
 
 
 LANGUAGE_NOTE = {
@@ -89,31 +125,40 @@ LANGUAGE_NOTE = {
 }
 
 
-def build_prompt(stats, insights, map_stats, question=None, language="ru"):
-    compact_stats = {k: stats.get(k) for k in STAT_KEYS}
+def _dump(data):
+    return json.dumps(data, ensure_ascii=False, default=str)
+
+
+def build_prompt(stats, insights, map_stats, question=None, language="ru", context=None):
+    """Промпт для ИИ. context: profile, form (статистика последних 10), recent (матчи)."""
+
+    context = context or {}
+    profile = context.get("profile") or {}
     ratings = {
-        m: {"value": r["value"], "level": r["level"]}
+        m: {"value": r["value"], "level": r["level"], "p25": r["benchmark"]["p25"],
+            "avg": r["benchmark"]["avg"], "p75": r["benchmark"]["p75"]}
         for m, r in insights.get("ratings", {}).items()
     }
-    maps = [
-        {k: m.get(k) for k in ("map", "matches", "win_rate", "kd", "adr")}
-        for m in (map_stats or [])
-    ]
-
-    question_block = f"Вопрос игрока: {question}\nОтветь на него в начале.\n" if question else ""
+    form = context.get("form") or {}
+    form_block = {k: {"last10": form.get(k), "period": stats.get(k)} for k in FORM_KEYS} if form else "нет"
+    recent = [{k: m.get(k) for k in MATCH_KEYS} for m in context.get("recent") or []]
+    maps = [{k: m.get(k) for k in MAP_KEYS} for m in (map_stats or [])]
+    rules = QUESTION_RULES if question else FULL_RULES
 
     return LANGUAGE_NOTE.get(language, "") + USER_TEMPLATE.format(
         nickname=stats.get("filter", {}).get("nickname"),
-        filter=json.dumps(stats.get("filter", {}), ensure_ascii=False),
-        stats=json.dumps(compact_stats, ensure_ascii=False, default=str),
-        ratings=json.dumps(ratings, ensure_ascii=False),
-        strengths=", ".join(s["label"] for s in insights.get("strengths", [])) or "нет",
-        weaknesses=", ".join(s["label"] for s in insights.get("weaknesses", [])) or "нет",
-        roles=", ".join(s["label"] for s in insights.get("roles", [])) or "нет",
-        maps=json.dumps(maps, ensure_ascii=False, default=str),
-        map_note=insights.get("maps", {}).get("note", ""),
-        question_block=question_block,
+        level=profile.get("skill_level", "?"),
+        elo=profile.get("current_elo", "?"),
+        filter=_dump(stats.get("filter", {})),
+        stats=_dump({k: stats.get(k) for k in STAT_KEYS}),
+        ratings=_dump(ratings),
+        form=_dump(form_block),
+        recent=_dump(recent) if recent else "нет",
+        maps=_dump(maps),
         training=describe_for_prompt(insights.get("training") or {}),
+        question_block=f"Вопрос игрока: {question}\n" if question else "",
+        answer_rule=rules[0],
+        relevance_rule=rules[1],
     )
 
 
@@ -162,9 +207,11 @@ REPORT_SCHEMA = _obj(
     score={"type": "number"},
     verdict=STR,
     answer=STR,
+    metrics=_short_list(STR, 8),
     strengths=_short_list(_obj(title=STR, metric=STR, note=STR), 3),
     weaknesses=_short_list(_obj(title=STR, metric=STR, problem=STR, tips=_short_list(STR, 2)), 3),
     maps=_obj(pick=_short_list(STR, 2), ban=_short_list(STR, 2), note=STR),
+    warmup=_obj(minutes={"type": "integer"}, focus=STR),
     training=_short_list(_obj(
         category={"type": "string", "enum": ["duels", "pistols", "utility", "clutch", "entry"]},
         minutes={"type": "integer"}, focus=STR), 3),
@@ -184,6 +231,11 @@ def report_to_markdown(report, language="ru"):
         for w in report["weaknesses"]:
             tips = " ".join(w.get("tips") or [])
             lines.append(f"- **{w.get('title')}**: {w.get('problem')} {tips}".rstrip())
+    warmup = report.get("warmup") or {}
+    if warmup.get("focus"):
+        label = "Warm-up: DM" if en else "Разминка: DM"
+        unit = "min" if en else "мин"
+        lines += ["", f"**{label}, {warmup.get('minutes')} {unit}.** {warmup['focus']}"]
     if report.get("plan"):
         lines += ["", "**" + ("Plan for 10 matches" if en else "План на 10 матчей") + "**"]
         lines += [f"{i}. {item}" for i, item in enumerate(report["plan"], 1)]
@@ -242,14 +294,15 @@ def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False, schema=
     return response.output_text
 
 
-def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, language="ru"):
+def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, language="ru",
+                  context=None):
     """Советы ИИ. Возвращает dict: report (JSON для графиков), advice (короткий текст), кэш.
 
     Если есть вопрос, ИИ может вызывать функции (другие периоды, матчи, карты).
     """
 
     model = os.getenv("OPENAI_MODEL") or DEFAULT_MODEL
-    prompt = build_prompt(stats, insights, map_stats, question, language)
+    prompt = build_prompt(stats, insights, map_stats, question, language, context)
     key = _cache_key(model, prompt)
 
     cached = _cache_get(key) if use_cache else None

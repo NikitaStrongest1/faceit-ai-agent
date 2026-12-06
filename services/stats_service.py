@@ -55,8 +55,8 @@ COMPARE_METRICS = [
     "assists_per_round", "mvps_per_match",
     "multikills_per_round", "entry_rate", "entry_win_rate", "first_kills_per_round",
     "clutch_1v1_win_rate", "clutch_1v2_win_rate",
-    "utility_per_round", "utility_damage_per_round", "utility_success_rate",
-    "flashes_per_round", "flash_success_rate", "enemies_flashed_per_round",
+    "utility_per_match", "utility_damage_per_match", "utility_success_rate",
+    "flashes_per_match", "flash_success_rate", "enemies_flashed_per_match",
     "sniper_kills_per_round", "sniper_kill_share", "pistol_kills_per_round",
 ]
 
@@ -185,6 +185,11 @@ def compute_metrics(sums):
         "flashes_per_round": _ratio(s.get("flash_count"), rounds, 3),
         "flash_success_rate": _ratio(s.get("flash_successes"), s.get("flash_count"), 2, 100),
         "enemies_flashed_per_round": _ratio(s.get("enemies_flashed"), rounds, 3),
+        # гранаты в среднем за матч: понятнее, чем доли за раунд
+        "utility_per_match": _ratio(s.get("utility_count"), matches, 1),
+        "utility_damage_per_match": _ratio(s.get("utility_damage"), matches, 1),
+        "flashes_per_match": _ratio(s.get("flash_count"), matches, 1),
+        "enemies_flashed_per_match": _ratio(s.get("enemies_flashed"), matches, 1),
         "sniper_kills": s.get("sniper_kills"),
         "pistol_kills": s.get("pistol_kills"),
         "knife_kills": s.get("knife_kills"),
@@ -329,7 +334,7 @@ def get_map_stats(f: StatsFilter):
             "map": row["map_name"],
             **{k: metrics[k] for k in (
                 "matches", "rounds", "wins", "losses", "win_rate", "kd", "kr",
-                "adr", "hs_percent", "entry_win_rate", "utility_damage_per_round",
+                "adr", "hs_percent", "entry_win_rate", "utility_damage_per_match",
             )},
         })
     return result
@@ -466,12 +471,12 @@ DEFAULT_BENCHMARKS = {
     "first_kills_per_round": {"p25": 0.07, "avg": 0.09, "p75": 0.12},
     "clutch_1v1_win_rate": {"p25": 40.0, "avg": 50.0, "p75": 60.0},
     "clutch_1v2_win_rate": {"p25": 10.0, "avg": 20.0, "p75": 30.0},
-    "utility_per_round": {"p25": 0.25, "avg": 0.35, "p75": 0.45},
-    "utility_damage_per_round": {"p25": 3.0, "avg": 5.0, "p75": 7.5},
+    "utility_per_match": {"p25": 5.5, "avg": 8.0, "p75": 10.0},
+    "utility_damage_per_match": {"p25": 65.0, "avg": 110.0, "p75": 165.0},
     "utility_success_rate": {"p25": 20.0, "avg": 28.0, "p75": 36.0},
-    "flashes_per_round": {"p25": 0.15, "avg": 0.25, "p75": 0.35},
+    "flashes_per_match": {"p25": 3.5, "avg": 5.5, "p75": 8.0},
     "flash_success_rate": {"p25": 40.0, "avg": 50.0, "p75": 58.0},
-    "enemies_flashed_per_round": {"p25": 0.12, "avg": 0.2, "p75": 0.3},
+    "enemies_flashed_per_match": {"p25": 2.5, "avg": 4.5, "p75": 6.5},
     "sniper_kill_share": {"p25": 2.0, "avg": 10.0, "p75": 25.0},
     "multikills_per_round": {"p25": 0.1, "avg": 0.13, "p75": 0.16},
     # Убийства с пистолетов (пистолетки и эко). В базе среднее около 0.12 за раунд

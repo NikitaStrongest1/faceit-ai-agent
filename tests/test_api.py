@@ -111,7 +111,7 @@ def test_insights(client):
 
 
 def test_ai_advice(client, monkeypatch):
-    def fake_advice(stats, insights, maps, question, use_cache, language="ru"):
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None):
         assert insights["enough_data"] is True
         return {"model": "test", "cached": False, "created_at": None, "advice": f"ok: {question}"}
 
@@ -167,7 +167,7 @@ def test_static_assets(client):
 def test_ai_advice_language(client, monkeypatch):
     seen = {}
 
-    def fake_advice(stats, insights, maps, question, use_cache, language="ru"):
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None):
         seen["language"] = language
         return {"model": "test", "cached": False, "created_at": None, "advice": "ok"}
 

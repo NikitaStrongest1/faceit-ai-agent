@@ -88,7 +88,7 @@
             <div class="mini-stats" style="margin-top:8px">
               <div><div class="l">Счёт</div><div class="v">${App.pill(m.wins + "W", "good")} ${App.pill(m.losses + "L", "bad")}</div></div>
               <div><div class="l">K/R</div><div class="v">${App.pillBy(fmt(m.kr), m.kr, overall.kr)}</div></div>
-              <div><div class="l">Урон гранат / раунд</div><div class="v">${fmt(m.utility_damage_per_round, 1)}</div></div>
+              <div><div class="l">Урон гранат / матч</div><div class="v">${fmt(m.utility_damage_per_match, 0)}</div></div>
             </div>
             <div style="margin-top:12px">
               <a class="btn btn-sm" href="/player/${encodeURIComponent(nick)}/matches${App.filterQuery({ ...filters, map: m.map })}">Матчи на карте →</a>

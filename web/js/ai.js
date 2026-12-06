@@ -45,10 +45,11 @@
   // ---------- наглядный разбор (структурированный ответ ИИ) ----------
 
   /** Шкалы «показатель против нормы»: от центра вправо лучше нормы, влево хуже. */
-  function ratingBars(ratings) {
-    // 8 показателей, сильнее всего отклонённых от нормы
+  function ratingBars(ratings, keys) {
+    // показатели, выбранные ИИ для ответа, иначе 8 сильнее всего отклонённых от нормы
+    const only = (keys || []).filter((k) => (ratings || {})[k]);
     const rows = Object.entries(ratings || {})
-      .filter(([k]) => k !== "sniper_kill_share")
+      .filter(([k]) => (only.length ? only.includes(k) : k !== "sniper_kill_share"))
       .sort((a, b) => Math.abs(b[1].score) - Math.abs(a[1].score)).slice(0, 8)
       .sort((a, b) => b[1].score - a[1].score);
     if (!rows.length) return '<p class="muted" style="margin:0">Мало данных.</p>';
@@ -97,6 +98,37 @@
         <span data-no-i18n>${esc(p)}</span></label>`).join("")}</div>`;
   }
 
+  /** Сильные стороны и зоны роста от ИИ; пустые блоки (не по теме вопроса) не показываем. */
+  function strengthsAndWeaknesses(rep, ratings) {
+    const st = rep.strengths || [], wk = rep.weaknesses || [];
+    if (!st.length && !wk.length) return "";
+    const s = st.length ? `<div class="card">
+          <div class="card-head"><h2 style="color:var(--good)">▲ Сильные стороны</h2></div>
+          <div class="stack">${st.map((x) => `
+            <div class="insight strength"><h3 data-no-i18n>${esc(x.title)}</h3>
+              <p data-no-i18n>${esc(x.note)}</p>
+              <div class="metrics">${metricChip(ratings, x.metric)}</div></div>`).join("")}</div></div>` : "";
+    const w = wk.length ? `<div class="card">
+          <div class="card-head"><h2 style="color:var(--bad)">▼ Зоны роста</h2></div>
+          <div class="stack">${wk.map((x) => `
+            <div class="insight weakness"><h3 data-no-i18n>${esc(x.title)}</h3>
+              <p data-no-i18n>${esc(x.problem)}</p>
+              <ul class="tips" data-no-i18n>${(x.tips || []).slice(0, 2).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+              <div class="metrics">${metricChip(ratings, x.metric)}</div></div>`).join("")}</div></div>` : "";
+    return `<div class="grid ${s && w ? "grid-2" : ""} section">${s}${w}</div>`;
+  }
+
+  /** Графики: показатели (только нужные ответу) и карты (если ИИ говорит о картах или это полный разбор). */
+  function chartsRow(r, rep, ratings) {
+    const m = rep.maps || {};
+    const showMaps = !r.question || (m.pick || []).length || (m.ban || []).length || m.note;
+    const showBars = !r.question || (rep.metrics || []).some((k) => ratings[k]);
+    const a = showBars ? `<div class="card"><div class="card-head"><h2>Показатели против нормы</h2></div>${ratingBars(ratings, rep.metrics)}</div>` : "";
+    const b = showMaps ? `<div class="card"><div class="card-head"><h2>Карты: процент побед</h2></div>${mapBars(r.map_stats, m)}</div>` : "";
+    if (!a && !b) return "";
+    return `<div class="grid ${a && b ? "grid-2" : ""} section">${a}${b}</div>`;
+  }
+
   function visualReport(r) {
     const rep = r.report, ins = r.insights || {}, ratings = ins.ratings || {};
     const score = typeof rep.score === "number" ? Math.max(0, Math.min(10, rep.score)) : null;
@@ -110,35 +142,16 @@
         </div>
       </div>
 
-      <div class="grid grid-2 section">
-        <div class="card">
-          <div class="card-head"><h2 style="color:var(--good)">▲ Сильные стороны</h2></div>
-          <div class="stack">${(rep.strengths || []).map((s) => `
-            <div class="insight strength"><h3 data-no-i18n>${esc(s.title)}</h3>
-              <p data-no-i18n>${esc(s.note)}</p>
-              <div class="metrics">${metricChip(ratings, s.metric)}</div></div>`).join("") || '<p class="muted" style="margin:0">Выше нормы ничего не нашлось.</p>'}</div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2 style="color:var(--bad)">▼ Зоны роста</h2></div>
-          <div class="stack">${(rep.weaknesses || []).map((w) => `
-            <div class="insight weakness"><h3 data-no-i18n>${esc(w.title)}</h3>
-              <p data-no-i18n>${esc(w.problem)}</p>
-              <ul class="tips" data-no-i18n>${(w.tips || []).slice(0, 2).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
-              <div class="metrics">${metricChip(ratings, w.metric)}</div></div>`).join("")}</div>
-        </div>
-      </div>
+      ${strengthsAndWeaknesses(rep, ratings)}
 
-      <div class="grid grid-2 section">
-        <div class="card"><div class="card-head"><h2>Показатели против нормы</h2></div>${ratingBars(ratings)}</div>
-        <div class="card"><div class="card-head"><h2>Карты: процент побед</h2></div>${mapBars(r.map_stats, rep.maps)}</div>
-      </div>
+      ${chartsRow(r, rep, ratings)}
 
-      <div class="section">${App.trainingBlock(ins.training, rep.training)}</div>
+      <div class="section">${App.trainingBlock(ins.training, rep.training, { warmup: rep.warmup, onlyAI: !!r.question })}</div>
 
-      <div class="card section">
+      ${(rep.plan || []).length ? `<div class="card section">
         <div class="card-head"><h2>План на 10 матчей</h2><span class="muted" style="font-size:13px">отмечай, что сделал</span></div>
         ${planList(r)}
-      </div>`;
+      </div>` : ""}`;
   }
 
   function classicReport(r, ins, m, score) {
@@ -281,9 +294,9 @@
   if (id) {
     const r = App.reports.get(id);
     if (r) {
-      renderReport(r);
-      // в сохранённом разборе карточки старые: подтягиваем актуальный каталог
-      api("/api/training/catalog").then((c) => { App.trainingCatalog = c; renderReport(r); }).catch(() => {});
+      // карточки берём из актуального каталога (в сохранённом разборе может быть старая копия)
+      api("/api/training/catalog").then((c) => { App.trainingCatalog = c; })
+        .catch(() => {}).then(() => renderReport(r));
     }
     else root.innerHTML = `<div class="state"><h3>Разбор не найден</h3><p>Разборы хранятся в браузере, где их создали.</p><a class="btn btn-primary" href="/ai">Все разборы</a></div>`;
   } else renderList();

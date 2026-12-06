@@ -239,6 +239,17 @@ class AdviceRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+def _ai_context(nickname, map_name=None):
+    """Доп. данные для ИИ: профиль, форма последних 10 матчей и сами матчи."""
+
+    last10 = stats.StatsFilter(nickname, None, None, 10, map_name)
+    return {
+        "profile": stats.get_player_profile(nickname),
+        "form": stats.get_stats(last10),
+        "recent": stats.get_matches(last10),
+    }
+
+
 @app.post("/api/players/{nickname}/ai-advice")
 def ai_advice(nickname: str, body: AdviceRequest | None = None):
     """Развёрнутые советы ИИ по скиллу и картам на основе статистики и правил."""
@@ -250,7 +261,7 @@ def ai_advice(nickname: str, body: AdviceRequest | None = None):
     maps = stats.get_map_stats(flt)
     insights = build_insights(player_stats_data, _benchmarks_for(nickname), maps)
     advice = get_ai_advice(player_stats_data, insights, maps, body.question, body.use_cache,
-                           body.language)
+                           body.language, context=_ai_context(nickname, body.map))
     return _json({"filter": flt.describe(), "insights": insights, "map_stats": maps, **advice})
 
 

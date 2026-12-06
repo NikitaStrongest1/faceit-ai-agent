@@ -37,13 +37,20 @@
     const c = document.getElementById("content");
     c.style.opacity = ".5";
     try {
-      const data = await api(`/api/players/${encodeURIComponent(nick)}/insights${App.filterQuery(filters)}`);
+      const [data, catalog] = await Promise.all([
+        api(`/api/players/${encodeURIComponent(nick)}/insights${App.filterQuery(filters)}`),
+        App.trainingCatalog ? Promise.resolve(App.trainingCatalog) : api("/api/training/catalog").catch(() => null),
+      ]);
+      App.trainingCatalog = catalog;
       render(c, data);
     } catch (e) {
       c.innerHTML = App.errorState(e, load);
     }
     c.style.opacity = "";
   }
+
+  // Разминка в DM: основа тренировки при любых слабых местах
+  const WARMUP = { minutes: 15, focus: "Стрельба с места, прицел на уровне головы, короткие очереди." };
 
   function metricTags(metrics) {
     return Object.entries(metrics || {}).map(([k, v]) =>
@@ -125,7 +132,7 @@
         </div>
       </div>
 
-      ${d.training && d.training.focuses && d.training.focuses.length ? `<div class="section">${App.trainingBlock(d.training)}</div>` : ""}
+      ${d.training && d.training.focuses && d.training.focuses.length ? `<div class="section">${App.trainingBlock(d.training, null, { warmup: WARMUP })}</div>` : ""}
 
       <div class="card section">
         <div class="card-head">

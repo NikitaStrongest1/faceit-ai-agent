@@ -26,7 +26,7 @@ def test_weak_duels():
 
 
 def test_weakest_first():
-    result = focuses(hs_percent=40.0, clutch_1v1_win_rate=10.0, utility_damage_per_round=2.0)
+    result = focuses(hs_percent=40.0, clutch_1v1_win_rate=10.0, utility_damage_per_match=2.0)
     assert categories(result) == ["clutch", "utility", "duels"]
 
 
@@ -57,7 +57,7 @@ def test_catalog_covers_every_category():
 
 
 def test_plan_has_cards_and_nade_maps():
-    stats = {**NORMAL, "utility_per_round": 0.1}
+    stats = {**NORMAL, "utility_per_match": 0.1}
     maps = [{"map": "de_nuke", "matches": 3}, {"map": "de_mirage", "matches": 9},
             {"map": "de_train", "matches": 20}]
     plan = training_plan(stats, rate_metrics(stats, DEFAULT_BENCHMARKS), maps)
@@ -128,3 +128,30 @@ def test_old_text_cache_still_works(monkeypatch):
     monkeypatch.setattr(ai_analysis, "_cache_get", lambda key: ("просто текст", None))
     result = ai_analysis.get_ai_advice({"filter": {}}, {}, [])
     assert result["report"] is None and result["advice"] == "просто текст"
+
+
+def test_prompt_context_and_relevance():
+    stats = {**NORMAL, "filter": {"nickname": "t"}, "utility_damage_per_match": 120.0}
+    ins = {"ratings": rate_metrics(stats, DEFAULT_BENCHMARKS), "training": {"focuses": []}}
+    context = {"profile": {"skill_level": 9, "current_elo": 1900},
+               "form": {"kd": 1.3, "win_rate": 70.0},
+               "recent": [{"map": "de_nuke", "result": "WIN", "kills": 25}]}
+    full = build_prompt(stats, ins, [], context=context)
+    assert "уровень 9, ELO 1900" in full
+    assert '"last10": 1.3' in full and "de_nuke" in full
+    assert '"utility_damage_per_match": 120.0' in full
+    assert "полный разбор" in full
+
+    asked = build_prompt(stats, ins, [], question="Как на Nuke?", context=context)
+    assert "Вопрос игрока: Как на Nuke?" in asked
+    assert "только то, что относится к вопросу" in asked
+
+
+def test_grenades_per_match():
+    from services.stats_service import compute_metrics
+
+    m = compute_metrics({"matches": 2, "rounds": 44, "utility_count": 16, "utility_damage": 220,
+                         "flash_count": 10, "enemies_flashed": 8})
+    assert m["utility_per_match"] == 8.0
+    assert m["utility_damage_per_match"] == 110.0
+    assert m["flashes_per_match"] == 5.0 and m["enemies_flashed_per_match"] == 4.0

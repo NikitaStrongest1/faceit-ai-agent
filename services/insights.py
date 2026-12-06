@@ -32,12 +32,12 @@ METRIC_NAMES = {
     "first_kills_per_round": "первых убийств за раунд",
     "clutch_1v1_win_rate": "клатчи 1v1",
     "clutch_1v2_win_rate": "клатчи 1v2",
-    "utility_per_round": "гранат за раунд",
-    "utility_damage_per_round": "урон гранатами за раунд",
+    "utility_per_match": "гранат за матч",
+    "utility_damage_per_match": "урон гранатами за матч",
     "utility_success_rate": "успешность гранат",
-    "flashes_per_round": "флешек за раунд",
+    "flashes_per_match": "флешек за матч",
     "flash_success_rate": "успешность флешек",
-    "enemies_flashed_per_round": "ослеплённых врагов за раунд",
+    "enemies_flashed_per_match": "ослеплённых врагов за матч",
     "sniper_kill_share": "доля убийств со снайперки",
     "pistol_kills_per_round": "убийств с пистолетов за раунд",
     "multikills_per_round": "мультикиллы за раунд",
@@ -129,31 +129,31 @@ RULES = [
     ),
     Rule(
         "low_utility", "weakness", "Мало используешь гранаты",
-        "Мало гранат за раунд и мало урона ими. Выучи 2–3 раскидки на каждую "
+        "Мало гранат за матч и мало урона ими. Выучи 2–3 раскидки на каждую "
         "свою позицию и покупай полный набор, когда есть деньги.",
-        ("utility_per_round", "utility_damage_per_round"),
-        lambda s, r: _level(r, "utility_per_round") == BELOW
-        and _level(r, "utility_damage_per_round") in (BELOW, NORMAL),
+        ("utility_per_match", "utility_damage_per_match"),
+        lambda s, r: _level(r, "utility_per_match") == BELOW
+        and _level(r, "utility_damage_per_match") in (BELOW, NORMAL),
     ),
     Rule(
         "utility_damage", "strength", "Сильные гранаты",
         "Наносишь много урона гранатами, хорошо используешь молотовы и HE.",
-        ("utility_damage_per_round",),
-        lambda s, r: _level(r, "utility_damage_per_round") == ABOVE,
+        ("utility_damage_per_match",),
+        lambda s, r: _level(r, "utility_damage_per_match") == ABOVE,
     ),
     Rule(
         "good_support", "strength", "Хорошая поддержка",
         "Много флешек и много ослеплённых врагов: ты хорошо помогаешь команде заходить.",
-        ("flashes_per_round", "enemies_flashed_per_round"),
-        lambda s, r: _level(r, "flashes_per_round") == ABOVE
-        and _level(r, "enemies_flashed_per_round") in (ABOVE, NORMAL),
+        ("flashes_per_match", "enemies_flashed_per_match"),
+        lambda s, r: _level(r, "flashes_per_match") == ABOVE
+        and _level(r, "enemies_flashed_per_match") in (ABOVE, NORMAL),
     ),
     Rule(
         "bad_flashes", "weakness", "Флешки слепят своих или неэффективны",
         "Флешек бросаешь достаточно, но успешных мало. Проверь лайнапы, "
         "кидай поп-флешки и предупреждай команду.",
         ("flash_success_rate",),
-        lambda s, r: _level(r, "flashes_per_round") in (ABOVE, NORMAL)
+        lambda s, r: _level(r, "flashes_per_match") in (ABOVE, NORMAL)
         and _level(r, "flash_success_rate") == BELOW,
     ),
     Rule(

@@ -17,7 +17,7 @@ MAX_FOCUSES = 3
 CATEGORY_METRICS = {
     "duels": ("kd", "hs_percent", "kr"),
     "pistols": ("pistol_kills_per_round",),
-    "utility": ("utility_per_round", "utility_damage_per_round",
+    "utility": ("utility_per_match", "utility_damage_per_match",
                 "utility_success_rate", "flash_success_rate"),
     "clutch": ("clutch_1v1_win_rate", "clutch_1v2_win_rate"),
     "entry": ("entry_win_rate", "first_kills_per_round"),
