@@ -215,6 +215,27 @@ def _fetch_dicts(connection, query, params):
     return [dict(zip(names, row)) for row in cursor.fetchall()]
 
 
+def list_players(limit=50):
+    """Игроки, которые уже есть в базе, для главной страницы сайта."""
+
+    with get_connection() as connection:
+        rows = _fetch_dicts(
+            connection,
+            """
+            SELECT p.nickname, p.country, p.current_elo, p.skill_level, p.last_synced_at,
+                   COUNT(s.id) AS matches_in_db
+            FROM players p
+            LEFT JOIN player_match_stats s ON s.player_id = p.id
+            GROUP BY p.id
+            HAVING COUNT(s.id) > 0
+            ORDER BY p.last_synced_at DESC NULLS LAST, p.current_elo DESC NULLS LAST
+            LIMIT %s;
+            """,
+            (limit,),
+        )
+    return rows
+
+
 def get_player_profile(nickname):
     with get_connection() as connection:
         rows = _fetch_dicts(

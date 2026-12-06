@@ -7,15 +7,52 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env", override=True)
 
 
-def get_connection():
-    return psycopg.connect(
+def _conninfo():
+    return psycopg.conninfo.make_conninfo(
         host=os.getenv("DB_HOST"),
         port=os.getenv("DB_PORT"),
         dbname=os.getenv("DB_NAME"),
         user=os.getenv("DB_USER"),
         password=os.getenv("DB_PASSWORD"),
-        sslmode=os.getenv("DB_SSLMODE", "prefer")
+        sslmode=os.getenv("DB_SSLMODE") or "prefer",
     )
+
+
+_pool = None
+
+
+def _get_pool():
+    """Пул соединений: к удалённой базе (Supabase) каждое новое соединение
+    стоит около секунды, поэтому сайт переиспользует открытые."""
+
+    global _pool
+    if _pool is None:
+        from psycopg_pool import ConnectionPool
+
+        _pool = ConnectionPool(
+            _conninfo(),
+            min_size=1,
+            max_size=int(os.getenv("DB_POOL_SIZE", "8")),
+            max_idle=300,
+            check=ConnectionPool.check_connection,
+            open=True,
+        )
+    return _pool
+
+
+def get_connection():
+    """Соединение для `with get_connection() as connection:`.
+
+    В конце блока изменения сохраняются (при ошибке откатываются).
+    Если установлен psycopg-pool, соединение берётся из пула.
+    """
+
+    if os.getenv("DB_POOL", "1") != "0":
+        try:
+            return _get_pool().connection()
+        except ImportError:
+            pass
+    return psycopg.connect(_conninfo())
 
 
 if __name__ == "__main__":

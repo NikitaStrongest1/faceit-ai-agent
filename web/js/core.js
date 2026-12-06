@@ -1,0 +1,822 @@
+/* Общий код сайта: API, шапка, фильтры, графики, ИИ-ассистент. */
+
+(function () {
+  "use strict";
+
+  const App = (window.App = {});
+
+  // ---------- утилиты ----------
+
+  const esc = (v) =>
+    String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  const isNum = (v) => typeof v === "number" && isFinite(v);
+
+  function fmt(v, digits = 2) {
+    if (!isNum(v)) return "—";
+    return v.toLocaleString("ru-RU", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  }
+
+  const pct = (v, digits = 1) => (isNum(v) ? fmt(v, digits) + "%" : "—");
+
+  function fmtDate(v, withTime = false) {
+    if (!v) return "—";
+    const d = new Date(v);
+    if (isNaN(d)) return "—";
+    const opts = { day: "2-digit", month: "short", year: "numeric" };
+    if (withTime) Object.assign(opts, { hour: "2-digit", minute: "2-digit" });
+    return d.toLocaleString("ru-RU", opts).replace(" г.", "");
+  }
+
+  function timeAgo(v) {
+    if (!v) return "никогда";
+    const sec = (Date.now() - new Date(v).getTime()) / 1000;
+    if (sec < 90) return "только что";
+    if (sec < 3600) return Math.round(sec / 60) + " мин назад";
+    if (sec < 86400) return Math.round(sec / 3600) + " ч назад";
+    return Math.round(sec / 86400) + " дн назад";
+  }
+
+  const mapName = (m) => {
+    if (!m) return "—";
+    const s = String(m).replace(/^de_|^cs_/, "");
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+
+  const levelBadge = (lvl) =>
+    lvl ? `<span class="level l${esc(lvl)}" title="Уровень FACEIT">${esc(lvl)}</span>` : "";
+
+  const initials = (nick) => esc(String(nick || "?").slice(0, 2));
+
+  /** Названия карт в тексте: de_mirage -> Mirage. */
+  const prettyMaps = (s) => String(s || "").replace(/\bde_([a-z0-9]+)/gi, (_, m) => m.charAt(0).toUpperCase() + m.slice(1));
+
+  Object.assign(App, { esc, fmt, pct, fmtDate, timeAgo, mapName, levelBadge, initials, isNum, prettyMaps });
+
+  // ---------- иконки ----------
+
+  const I = {
+    logo: '<svg viewBox="0 0 24 24" fill="none"><path d="M4 18 13 4l1.8 6.2L20 12 4 18Z" fill="#000"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18v.01"/></svg>',
+    open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>',
+    chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
+    list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+    vs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v16M17 4v16M3 8l4-4 4 4M13 16l4 4 4-4"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
+  };
+  App.icons = I;
+
+  // ---------- API ----------
+
+  class ApiError extends Error {
+    constructor(status, code, message) {
+      super(message);
+      this.status = status;
+      this.code = code;
+    }
+  }
+  App.ApiError = ApiError;
+
+  async function api(path, opts = {}) {
+    let res;
+    try {
+      res = await fetch(path, {
+        method: opts.method || "GET",
+        headers: opts.body ? { "Content-Type": "application/json" } : undefined,
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+    } catch (e) {
+      throw new ApiError(0, "network", "Сервер не отвечает. Проверьте, что uvicorn запущен.");
+    }
+    let data = null;
+    try { data = await res.json(); } catch (e) { /* пустой ответ */ }
+    if (!res.ok) {
+      const err = data && data.error;
+      let msg = err ? err.message : `Ошибка ${res.status}`;
+      if (!err && data && Array.isArray(data.detail)) msg = "Неверные параметры фильтра";
+      throw new ApiError(res.status, err ? err.code : "http_" + res.status, msg);
+    }
+    return data;
+  }
+  App.api = api;
+
+  function friendlyError(e) {
+    if (!e) return "Неизвестная ошибка";
+    const map = {
+      player_not_found: "Такого игрока нет на FACEIT. Проверьте ник: регистр не важен, но буквы и цифры должны совпадать.",
+      faceit_rate_limit: "FACEIT временно ограничил запросы. Подождите минуту и обновите страницу.",
+      faceit_error: "FACEIT ответил ошибкой: " + e.message,
+    };
+    return map[e.code] || e.message || "Ошибка";
+  }
+  App.friendlyError = friendlyError;
+
+  function toast(text, isErr = false) {
+    let host = document.querySelector(".toast-host");
+    if (!host) {
+      host = document.createElement("div");
+      host.className = "toast-host";
+      document.body.appendChild(host);
+    }
+    const t = document.createElement("div");
+    t.className = "toast" + (isErr ? " err" : "");
+    t.textContent = text;
+    host.appendChild(t);
+    setTimeout(() => t.remove(), 4200);
+  }
+  App.toast = toast;
+
+  // ---------- текущий игрок ----------
+
+  function nickFromPath() {
+    const m = location.pathname.match(/^\/player\/([^/]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  App.nickFromPath = nickFromPath;
+  App.lastNick = () => localStorage.getItem("fa_last_nick") || "";
+  App.setLastNick = (n) => n && localStorage.setItem("fa_last_nick", n);
+
+  App.goPlayer = (nick, sub = "") => {
+    nick = String(nick || "").trim();
+    if (!nick) return;
+    location.href = `/player/${encodeURIComponent(nick)}${sub}`;
+  };
+
+  // ---------- шапка ----------
+
+  App.renderHeader = function (active) {
+    const nick = nickFromPath() || App.lastNick();
+    const q = location.pathname.startsWith("/player/") ? location.search : "";
+    const p = nick ? `/player/${encodeURIComponent(nick)}` : "";
+    const items = [
+      ["home", "/", "Поиск"],
+      ["player", p ? p + q : "", "Дашборд"],
+      ["matches", p ? p + "/matches" + q : "", "Матчи"],
+      ["insights", p ? p + "/insights" + q : "", "Сильные стороны"],
+      ["compare", "/compare" + (nick ? "?a=" + encodeURIComponent(nick) : ""), "Сравнение"],
+      ["ai", "/ai", "ИИ-инсайты"],
+    ];
+    const header = document.createElement("header");
+    header.className = "topbar";
+    header.innerHTML = `
+      <div class="topbar-inner">
+        <a class="brand" href="/"><span class="brand-mark">${I.logo}</span><span>Faceit<b>Stats</b></span></a>
+        <nav class="nav">
+          ${items.map(([k, href, label]) =>
+            `<a href="${href || "#"}" class="${k === active ? "active" : ""} ${href ? "" : "disabled"}">${label}</a>`).join("")}
+        </nav>
+        <form class="top-search" autocomplete="off">
+          ${I.search}<input name="q" placeholder="Ник на FACEIT" aria-label="Поиск игрока">
+        </form>
+      </div>`;
+    header.querySelector(".top-search").addEventListener("submit", (e) => {
+      e.preventDefault();
+      App.goPlayer(e.target.q.value);
+    });
+    document.body.prepend(header);
+  };
+
+  // ---------- фильтры ----------
+
+  const PERIODS = [
+    ["", "Всё время"], ["7", "7 дней"], ["30", "30 дней"], ["90", "3 месяца"],
+    ["180", "6 месяцев"], ["365", "Год"], ["custom", "Свой период"],
+  ];
+  const COUNTS = [["", "Все"], ["10", "10"], ["20", "20"], ["50", "50"], ["100", "100"]];
+  const CS2_MAPS = ["de_mirage", "de_inferno", "de_dust2", "de_nuke", "de_ancient", "de_anubis", "de_train", "de_overpass", "de_vertigo"];
+
+  App.readFilters = function () {
+    const sp = new URLSearchParams(location.search);
+    const f = {
+      last_n: sp.get("last_n") || "",
+      days: sp.get("days") || "",
+      from: sp.get("from") || "",
+      to: sp.get("to") || "",
+      map: sp.get("map") || "",
+    };
+    if (f.days) { f.from = ""; f.to = ""; }
+    return f;
+  };
+
+  App.filterQuery = function (f, extra = {}) {
+    const sp = new URLSearchParams();
+    for (const k of ["last_n", "days", "from", "to", "map"]) if (f[k]) sp.set(k, f[k]);
+    for (const [k, v] of Object.entries(extra)) if (v) sp.set(k, v);
+    const s = sp.toString();
+    return s ? "?" + s : "";
+  };
+
+  App.writeFilters = function (f) {
+    const keep = new URLSearchParams(location.search);
+    for (const k of ["last_n", "days", "from", "to", "map"]) {
+      if (f[k]) keep.set(k, f[k]); else keep.delete(k);
+    }
+    const s = keep.toString();
+    history.replaceState(null, "", location.pathname + (s ? "?" + s : ""));
+    document.querySelectorAll(".nav a").forEach((a) => {
+      const href = a.getAttribute("href");
+      if (href && href.startsWith("/player/")) a.setAttribute("href", href.split("?")[0] + App.filterQuery(f));
+    });
+  };
+
+  App.describeFilter = function (f) {
+    const parts = [];
+    if (f.last_n) parts.push(`последние ${f.last_n} матчей`);
+    if (f.days) parts.push((PERIODS.find((p) => p[0] === String(f.days)) || [0, `${f.days} дней`])[1].toLowerCase());
+    if (f.from || f.to) parts.push(`${f.from ? "с " + fmtDate(f.from) : ""} ${f.to ? "по " + fmtDate(f.to) : ""}`.trim());
+    if (f.map) parts.push(mapName(f.map));
+    return parts.length ? parts.join(" · ") : "все матчи";
+  };
+
+  /** Тело запроса к ИИ: days превращаем в дату начала. */
+  App.filterBody = function (f) {
+    let from = f.from || null;
+    if (f.days) {
+      const d = new Date(Date.now() - Number(f.days) * 86400000);
+      from = d.toISOString().slice(0, 10);
+    }
+    return { last_n: f.last_n ? Number(f.last_n) : null, from, to: f.to || null, map: f.map || null };
+  };
+
+  /**
+   * Панель фильтров. opts: { maps, showMap, onChange(f), compact }
+   */
+  App.filterBar = function (host, f, opts = {}) {
+    const showMap = opts.showMap !== false;
+    const maps = Array.from(new Set([...(opts.maps || []), ...CS2_MAPS])).filter(Boolean);
+    const periodVal = f.days ? String(f.days) : (f.from || f.to ? "custom" : "");
+
+    host.className = "filters";
+    host.innerHTML = `
+      <div class="field">
+        <label>Количество матчей</label>
+        <div class="seg" data-k="last_n">
+          ${COUNTS.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(f.last_n) === v ? "on" : ""}">${l}</button>`).join("")}
+        </div>
+      </div>
+      <div class="field">
+        <label>Период</label>
+        <select class="select" data-k="period">
+          ${PERIODS.map(([v, l]) => `<option value="${v}" ${v === periodVal ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+      </div>
+      <div class="field custom-dates" ${periodVal === "custom" ? "" : "hidden"}>
+        <label>С — по</label>
+        <div style="display:flex;gap:6px">
+          <input type="date" class="input" data-k="from" value="${esc(f.from)}">
+          <input type="date" class="input" data-k="to" value="${esc(f.to)}">
+        </div>
+      </div>
+      ${showMap ? `
+      <div class="field">
+        <label>Карта</label>
+        <select class="select" data-k="map">
+          <option value="">Все карты</option>
+          ${maps.map((m) => `<option value="${esc(m)}" ${m === f.map ? "selected" : ""}>${esc(mapName(m))}</option>`).join("")}
+        </select>
+      </div>` : ""}
+      <div class="spacer"></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-reset>Сбросить</button>
+    `;
+
+    const state = Object.assign({}, f);
+    const fire = () => opts.onChange && opts.onChange(Object.assign({}, state));
+
+    host.querySelectorAll(".seg[data-k='last_n'] button").forEach((b) =>
+      b.addEventListener("click", () => {
+        host.querySelectorAll(".seg[data-k='last_n'] button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        state.last_n = b.dataset.v;
+        fire();
+      }));
+
+    const custom = host.querySelector(".custom-dates");
+    host.querySelector("[data-k='period']").addEventListener("change", (e) => {
+      const v = e.target.value;
+      custom.hidden = v !== "custom";
+      if (v === "custom") {
+        state.days = "";
+        return; // ждём выбора дат
+      }
+      state.days = v;
+      state.from = "";
+      state.to = "";
+      fire();
+    });
+
+    host.querySelectorAll("input[type=date]").forEach((inp) =>
+      inp.addEventListener("change", () => {
+        state[inp.dataset.k] = inp.value;
+        state.days = "";
+        if (state.from && state.to && state.from > state.to) {
+          toast("Дата начала позже даты конца", true);
+          return;
+        }
+        fire();
+      }));
+
+    const mapSel = host.querySelector("[data-k='map']");
+    if (mapSel) mapSel.addEventListener("change", (e) => { state.map = e.target.value; fire(); });
+
+    host.querySelector("[data-reset]").addEventListener("click", () => {
+      const empty = { last_n: "", days: "", from: "", to: "", map: "" };
+      Object.assign(state, empty);
+      App.filterBar(host, empty, opts);
+      fire();
+    });
+  };
+
+  // ---------- графики (SVG, без библиотек) ----------
+
+  function niceRange(min, max, ref) {
+    if (isNum(ref)) { min = Math.min(min, ref); max = Math.max(max, ref); }
+    if (min === max) { min -= 1; max += 1; }
+    const pad = (max - min) * 0.08;
+    return [min - pad, max + pad];
+  }
+
+  function ticks(min, max, n = 4) {
+    const step = (max - min) / n;
+    const mag = Math.pow(10, Math.floor(Math.log10(step)));
+    const nice = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step) || step;
+    const out = [];
+    for (let v = Math.ceil(min / nice) * nice; v <= max + 1e-9; v += nice) out.push(+v.toFixed(6));
+    return out;
+  }
+
+  /**
+   * Линейный график с подсказкой при наведении.
+   * cfg: { series: [{name, color, values, width, opacity, dots}], labels: [..], ref, refLabel,
+   *        height, format(v), tipTitle(i) }
+   */
+  App.lineChart = function (host, cfg) {
+    const draw = () => {
+      const W = Math.max(280, host.clientWidth || 600);
+      const H = cfg.height || 220;
+      const pl = 44, pr = 14, pt = 12, pb = 26;
+      const n = Math.max(...cfg.series.map((s) => s.values.length));
+      const all = cfg.series.flatMap((s) => s.values.filter(isNum));
+      if (!n || !all.length) {
+        host.innerHTML = `<div class="muted" style="padding:40px 0;text-align:center">Нет данных для графика</div>`;
+        return;
+      }
+      const [y0, y1] = niceRange(Math.min(...all), Math.max(...all), cfg.ref);
+      const x = (i) => pl + (n === 1 ? (W - pl - pr) / 2 : (i * (W - pl - pr)) / (n - 1));
+      const y = (v) => pt + (1 - (v - y0) / (y1 - y0)) * (H - pt - pb);
+      const f = cfg.format || ((v) => fmt(v, 2));
+
+      let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" preserveAspectRatio="none">`;
+      for (const t of ticks(y0, y1)) {
+        svg += `<line class="grid-line" x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}"/>`;
+        svg += `<text class="axis-text" x="${pl - 8}" y="${y(t) + 4}" text-anchor="end">${esc(f(t))}</text>`;
+      }
+      if (isNum(cfg.ref)) {
+        svg += `<line class="ref-line" x1="${pl}" x2="${W - pr}" y1="${y(cfg.ref)}" y2="${y(cfg.ref)}"/>`;
+        if (cfg.refLabel) svg += `<text class="axis-text" x="${W - pr}" y="${y(cfg.ref) - 5}" text-anchor="end">${esc(cfg.refLabel)}</text>`;
+      }
+      // подписи оси X: первая, середина, последняя
+      if (cfg.labels && cfg.labels.length) {
+        const idx = n > 2 ? [0, Math.floor((n - 1) / 2), n - 1] : [...Array(n).keys()];
+        for (const i of idx) {
+          const anchor = i === 0 ? "start" : i === n - 1 ? "end" : "middle";
+          svg += `<text class="axis-text" x="${x(i)}" y="${H - 6}" text-anchor="${anchor}">${esc(cfg.labels[i] ?? "")}</text>`;
+        }
+      }
+      cfg.series.forEach((s, si) => {
+        let d = "";
+        let pen = false;
+        s.values.forEach((v, i) => {
+          if (!isNum(v)) { pen = false; return; }
+          d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+          pen = true;
+        });
+        svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${s.width || 2}" stroke-linejoin="round" stroke-linecap="round" opacity="${s.opacity ?? 1}"/>`;
+        if (s.dots && n <= 60) {
+          s.values.forEach((v, i) => {
+            if (isNum(v)) svg += `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${s.dotColor ? s.dotColor(i) : s.color}" stroke="#131315" stroke-width="1.5"/>`;
+          });
+        }
+      });
+      svg += `<line class="hover-x" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="#55555f" stroke-width="1" opacity="0"/>`;
+      cfg.series.forEach((s, si) => {
+        svg += `<circle class="hover-dot" data-s="${si}" r="5" fill="${s.color}" stroke="#0a0a0b" stroke-width="2" opacity="0"/>`;
+      });
+      svg += `<rect x="${pl}" y="0" width="${W - pl - pr}" height="${H}" fill="transparent" class="hit"/>`;
+      svg += `</svg><div class="tooltip"></div>`;
+      host.innerHTML = svg;
+
+      const el = host.querySelector("svg");
+      const tip = host.querySelector(".tooltip");
+      const line = host.querySelector(".hover-x");
+      const dots = host.querySelectorAll(".hover-dot");
+      const hit = host.querySelector(".hit");
+
+      const show = (evt) => {
+        const rect = el.getBoundingClientRect();
+        const px = ((evt.clientX - rect.left) / rect.width) * W;
+        const i = Math.max(0, Math.min(n - 1, Math.round(((px - pl) / (W - pl - pr)) * (n - 1))));
+        line.setAttribute("x1", x(i)); line.setAttribute("x2", x(i)); line.setAttribute("opacity", 1);
+        let rows = "";
+        cfg.series.forEach((s, si) => {
+          const v = s.values[i];
+          const dot = dots[si];
+          if (isNum(v)) {
+            dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(v)); dot.setAttribute("opacity", s.hideDot ? 0 : 1);
+            if (!s.noTip) rows += `<div class="r"><span class="dot" style="background:${s.color}"></span>${esc(s.name)}: <b>${esc(f(v))}</b></div>`;
+          } else dot.setAttribute("opacity", 0);
+        });
+        const title = cfg.tipTitle ? cfg.tipTitle(i) : (cfg.labels ? cfg.labels[i] : "");
+        tip.innerHTML = (title ? `<div class="t">${title}</div>` : "") + rows;
+        tip.classList.add("show");
+        const tx = (x(i) / W) * rect.width;
+        const tw = tip.offsetWidth;
+        tip.style.left = Math.min(Math.max(0, tx + 12), rect.width - tw) + "px";
+        tip.style.top = "4px";
+        if (tx + 12 + tw > rect.width) tip.style.left = Math.max(0, tx - tw - 12) + "px";
+      };
+      const hide = () => {
+        tip.classList.remove("show");
+        line.setAttribute("opacity", 0);
+        dots.forEach((d) => d.setAttribute("opacity", 0));
+      };
+      hit.addEventListener("mousemove", show);
+      hit.addEventListener("mouseleave", hide);
+      hit.addEventListener("touchstart", (e) => show(e.touches[0]), { passive: true });
+    };
+    draw();
+    let tm;
+    const ro = new ResizeObserver(() => { clearTimeout(tm); tm = setTimeout(draw, 80); });
+    ro.observe(host);
+  };
+
+  App.rolling = function (values, win = 5) {
+    return values.map((_, i) => {
+      const slice = values.slice(Math.max(0, i - win + 1), i + 1).filter(isNum);
+      return slice.length ? slice.reduce((a, b) => a + b, 0) / slice.length : null;
+    });
+  };
+
+  App.legend = (items) =>
+    `<div class="legend">${items.map(([c, l, dashed]) =>
+      `<span><i style="background:${c};${dashed ? "opacity:.45" : ""}"></i>${esc(l)}</span>`).join("")}</div>`;
+
+  // ---------- состояния ----------
+
+  App.loading = (text = "Загружаем статистику…") =>
+    `<div class="state"><div class="loader"></div><h3>${esc(text)}</h3><p>Новый игрок загружается с FACEIT при первом открытии, это может занять до минуты.</p></div>`;
+
+  App.errorState = (e, retry) => {
+    const id = "r" + Math.random().toString(36).slice(2);
+    setTimeout(() => {
+      const b = document.getElementById(id);
+      if (b && retry) b.addEventListener("click", retry);
+    });
+    const title = e && e.code === "player_not_found" ? "Игрок не найден" : "Не удалось загрузить";
+    return `<div class="state"><h3>${title}</h3><p>${esc(friendlyError(e))}</p>
+      <div style="display:flex;gap:8px;justify-content:center">
+        ${retry ? `<button class="btn" id="${id}">${I.refresh} Повторить</button>` : ""}
+        <a class="btn btn-primary" href="/">К поиску</a>
+      </div></div>`;
+  };
+
+  // ---------- текст ответа ИИ (простой markdown) ----------
+
+  App.md = function (text) {
+    const inline = (s) =>
+      esc(s)
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/__(.+?)__/g, "<strong>$1</strong>")
+        .replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, "$1<em>$2</em>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+    const lines = String(text || "").replace(/\r/g, "").split("\n");
+    let html = "";
+    let list = null;
+    const close = () => { if (list) { html += `</${list}>`; list = null; } };
+    for (const raw of lines) {
+      const line = raw.trimEnd();
+      let m;
+      if (!line.trim()) { close(); continue; }
+      if ((m = line.match(/^\s{0,3}(#{1,4})\s+(.*)$/))) {
+        close();
+        html += `<h3>${inline(m[2])}</h3>`;
+      } else if ((m = line.match(/^\s*[-*•]\s+(.*)$/))) {
+        if (list !== "ul") { close(); html += "<ul>"; list = "ul"; }
+        html += `<li>${inline(m[1])}</li>`;
+      } else if ((m = line.match(/^\s*(\d+)[.)]\s+(.*)$/))) {
+        const nested = /^\s{2,}/.test(line);
+        if (!nested && /^\*\*.*\*\*:?$/.test(m[2].trim())) {
+          close();
+          html += `<h3>${esc(m[1])}. ${inline(m[2].replace(/^\*\*|\*\*:?$/g, ""))}</h3>`;
+          continue;
+        }
+        if (list !== "ol") { close(); html += `<ol start="${m[1]}">`; list = "ol"; }
+        html += `<li>${inline(m[2])}</li>`;
+      } else {
+        close();
+        html += `<p>${inline(line.trim())}</p>`;
+      }
+    }
+    close();
+    return html;
+  };
+
+  App.parseScore = function (text) {
+    const m = String(text || "").match(/(\d{1,2}(?:[.,]\d)?)\s*(?:\/|из)\s*10\b/);
+    if (!m) return null;
+    const v = parseFloat(m[1].replace(",", "."));
+    return v >= 0 && v <= 10 ? v : null;
+  };
+
+  // ---------- отчёты ИИ (хранятся в браузере) ----------
+
+  const REPORTS_KEY = "fa_ai_reports";
+
+  App.reports = {
+    all() {
+      try { return JSON.parse(localStorage.getItem(REPORTS_KEY)) || []; } catch (e) { return []; }
+    },
+    get(id) { return this.all().find((r) => r.id === id) || null; },
+    save(report) {
+      const list = this.all().filter((r) => r.id !== report.id);
+      list.unshift(report);
+      try {
+        localStorage.setItem(REPORTS_KEY, JSON.stringify(list.slice(0, 30)));
+      } catch (e) {
+        localStorage.setItem(REPORTS_KEY, JSON.stringify(list.slice(0, 5)));
+      }
+      return report;
+    },
+    remove(id) { localStorage.setItem(REPORTS_KEY, JSON.stringify(this.all().filter((r) => r.id !== id))); },
+  };
+
+  function aiErrorText(e) {
+    const m = (e && e.message) || "";
+    if (/expired|401|invalid_api_key|Incorrect API key/i.test(m)) return "ключ OpenAI истёк или недействителен. Обновите OPENAI_API_KEY в файле .env и перезапустите сервер.";
+    if (/не задан/i.test(m)) return "ключ OpenAI не задан. Добавьте OPENAI_API_KEY в файл .env.";
+    if (/429|quota|rate/i.test(m)) return "закончилась квота или превышен лимит OpenAI. Попробуйте позже.";
+    return m || "сервис временно недоступен.";
+  }
+  App.aiErrorText = aiErrorText;
+
+  /**
+   * Запрос к ИИ. Возвращает сохранённый отчёт. Если ИИ недоступен,
+   * отчёт всё равно создаётся: в нём выводы по правилам и текст ошибки.
+   */
+  App.askAI = async function (nickname, question, f) {
+    const body = Object.assign(App.filterBody(f || {}), { question: question || null });
+    const report = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      nickname,
+      question: question || "",
+      filter: f || {},
+      created: new Date().toISOString(),
+    };
+    try {
+      const data = await api(`/api/players/${encodeURIComponent(nickname)}/ai-advice`, { method: "POST", body });
+      Object.assign(report, {
+        advice: data.advice, model: data.model, cached: data.cached,
+        insights: data.insights,
+      });
+    } catch (e) {
+      if (e.code !== "ai_unavailable") throw e;
+      report.error = aiErrorText(e);
+      report.insights = await api(`/api/players/${encodeURIComponent(nickname)}/insights${App.filterQuery(f || {})}`);
+    }
+    return App.reports.save(report);
+  };
+
+  // ---------- окно ИИ-ассистента ----------
+
+  const CHAT_KEY = "fa_ai_chat";
+
+  App.initAssistant = function (getContext) {
+    App.aiContext = getContext || (() => ({ nickname: nickFromPath() || App.lastNick(), filter: App.readFilters() }));
+
+    const fab = document.createElement("button");
+    fab.className = "ai-fab";
+    fab.innerHTML = `${I.spark}<span class="lbl">ИИ-ассистент</span>`;
+
+    const panel = document.createElement("section");
+    panel.className = "ai-panel";
+    panel.hidden = true;
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "ИИ-ассистент");
+    panel.innerHTML = `
+      <div class="ai-head">
+        <span class="brand-mark">${I.logo}</span>
+        <div class="t">ИИ-ассистент<small>Тренер по CS2 на основе вашей статистики</small></div>
+        <button class="x" data-clear title="Очистить чат">⟲</button>
+        <button class="x" data-close title="Закрыть">×</button>
+      </div>
+      <div class="ai-ctx">
+        <input class="input" data-nick placeholder="Ник игрока">
+        <span class="chip orange" data-filter></span>
+      </div>
+      <div class="ai-body"></div>
+      <div class="ai-quick">
+        <button data-q="Какие карты мне брать, а какие банить?">Карты</button>
+        <button data-q="Как поднять K/D и ADR?">Как поднять K/D</button>
+        <button data-q="Составь план тренировок на 10 матчей">План на 10 матчей</button>
+        <button data-q="">Полный разбор</button>
+      </div>
+      <form class="ai-input">
+        <textarea placeholder="Спросите про свою игру…" maxlength="500" rows="1"></textarea>
+        <button class="btn btn-primary" type="submit" title="Отправить">${I.send}</button>
+      </form>`;
+
+    document.body.append(fab, panel);
+
+    const body = panel.querySelector(".ai-body");
+    const nickInput = panel.querySelector("[data-nick]");
+    const chip = panel.querySelector("[data-filter]");
+    const ta = panel.querySelector("textarea");
+    const form = panel.querySelector("form");
+    let busy = false;
+
+    const loadChat = () => { try { return JSON.parse(sessionStorage.getItem(CHAT_KEY)) || []; } catch (e) { return []; } };
+    const saveChat = (c) => sessionStorage.setItem(CHAT_KEY, JSON.stringify(c.slice(-30)));
+
+    function bubble(item) {
+      const div = document.createElement("div");
+      if (item.role === "user") {
+        div.className = "msg user";
+        div.textContent = item.text;
+      } else if (item.role === "bot") {
+        const r = App.reports.get(item.reportId);
+        div.className = "msg bot" + (item.error || (r && r.error) ? " err" : "");
+        if (item.error) {
+          div.innerHTML = `<b>Не получилось.</b> ${esc(item.error)}`;
+        } else if (!r) {
+          div.innerHTML = `<span class="muted">Отчёт удалён из браузера.</span>`;
+        } else if (r.error) {
+          const ins = r.insights || {};
+          const w = (ins.weaknesses || []).slice(0, 3).map((x) => `<li>${esc(x.label)}</li>`).join("");
+          const s = (ins.strengths || []).slice(0, 2).map((x) => `<li>${esc(x.label)}</li>`).join("");
+          div.innerHTML = `
+            <div class="notice" style="margin-bottom:10px">${I.warn}<div><b>ИИ сейчас недоступен:</b> ${esc(r.error)}</div></div>
+            <div class="md"><p>Пока показываю выводы по правилам для <b>${esc(r.nickname)}</b>:</p>
+            ${s ? `<p><strong>Сильные стороны</strong></p><ul>${s}</ul>` : ""}
+            ${w ? `<p><strong>Зоны роста</strong></p><ul>${w}</ul>` : ""}
+            ${ins.maps && ins.maps.note ? `<p>${esc(App.prettyMaps(ins.maps.note))}</p>` : ""}</div>
+            <div class="actions"><a class="btn btn-sm btn-primary" href="/ai?id=${r.id}">${I.open} Открыть инсайты</a></div>`;
+        } else {
+          div.innerHTML = `<div class="md fade">${App.md(App.prettyMaps(r.advice))}</div>
+            <div class="actions"><a class="btn btn-sm btn-primary" href="/ai?id=${r.id}">${I.open} Открыть инсайты и рекомендации</a></div>`;
+        }
+      } else if (item.role === "typing") {
+        div.className = "msg bot";
+        div.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> <span class="muted" style="font-size:13px">Анализирую матчи…</span>`;
+      }
+      return div;
+    }
+
+    function render() {
+      const chat = loadChat();
+      body.innerHTML = "";
+      if (!chat.length) {
+        body.innerHTML = `<div class="msg bot"><div class="md">
+          <p>Привет! Я разберу статистику игрока и подскажу, над чем работать.</p>
+          <p>Учитываю текущие фильтры страницы: число матчей, период и карту. Задайте вопрос или нажмите «Полный разбор».</p></div></div>`;
+      }
+      chat.forEach((c) => body.appendChild(bubble(c)));
+      body.scrollTop = body.scrollHeight;
+    }
+
+    function refreshContext() {
+      const ctx = App.aiContext();
+      if (!nickInput.value || document.activeElement !== nickInput) nickInput.value = ctx.nickname || nickInput.value || "";
+      chip.textContent = App.describeFilter(ctx.filter || {});
+    }
+
+    async function ask(q) {
+      if (busy) return;
+      const nick = nickInput.value.trim();
+      if (!nick) { nickInput.focus(); toast("Укажите ник игрока", true); return; }
+      const ctx = App.aiContext();
+      busy = true;
+      const chat = loadChat();
+      chat.push({ role: "user", text: q || "Полный разбор моей игры" });
+      saveChat(chat);
+      render();
+      const typing = bubble({ role: "typing" });
+      body.appendChild(typing);
+      body.scrollTop = body.scrollHeight;
+      try {
+        const report = await App.askAI(nick, q, ctx.filter || {});
+        chat.push({ role: "bot", reportId: report.id });
+      } catch (e) {
+        chat.push({ role: "bot", error: friendlyError(e) });
+      }
+      saveChat(chat);
+      busy = false;
+      render();
+    }
+
+    App.openAssistant = (q) => {
+      panel.hidden = false;
+      refreshContext();
+      render();
+      if (q !== undefined) ask(q); else ta.focus();
+    };
+
+    fab.addEventListener("click", () => {
+      if (panel.hidden) App.openAssistant(); else panel.hidden = true;
+    });
+    panel.querySelector("[data-close]").addEventListener("click", () => (panel.hidden = true));
+    panel.querySelector("[data-clear]").addEventListener("click", () => { saveChat([]); render(); });
+    panel.querySelectorAll(".ai-quick button").forEach((b) => b.addEventListener("click", () => ask(b.dataset.q)));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = ta.value.trim();
+      ta.value = "";
+      ask(q);
+    });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") panel.hidden = true; });
+  };
+
+  // ---------- общая шапка игрока ----------
+
+  App.playerHero = function (p, subtitle) {
+    const faceitUrl = `https://www.faceit.com/ru/players/${encodeURIComponent(p.nickname)}`;
+    return `
+      <section class="hero-player">
+        <div class="avatar">${initials(p.nickname)}</div>
+        <div class="info">
+          ${subtitle ? `<div class="eyebrow">${esc(subtitle)}</div>` : ""}
+          <h1>${esc(p.nickname)} ${levelBadge(p.skill_level)}</h1>
+          <div class="hero-meta">
+            ${p.country ? `<span>Страна: <b>${esc(String(p.country).toUpperCase())}</b></span>` : ""}
+            <span>Матчей в базе: <b>${fmt(p.matches_in_db, 0)}</b></span>
+            <span>С <b>${fmtDate(p.first_match_at)}</b> по <b>${fmtDate(p.last_match_at)}</b></span>
+            <span>Обновлено: <b>${esc(timeAgo(p.last_synced_at))}</b></span>
+          </div>
+        </div>
+        <div class="elo-big"><div class="v">${fmt(p.current_elo, 0)}</div><div class="l">ELO</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" data-sync>${I.refresh} Обновить</button>
+          <a class="btn btn-sm btn-ghost" href="${faceitUrl}" target="_blank" rel="noopener">${I.open} FACEIT</a>
+        </div>
+      </section>`;
+  };
+
+  /** Кнопка «Обновить»: загружает новые матчи и перезагружает данные. */
+  App.bindSync = function (root, nickname, after) {
+    const btn = root.querySelector("[data-sync]");
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.innerHTML = `${I.refresh} Загружаем…`;
+      try {
+        const r = await api(`/api/players/${encodeURIComponent(nickname)}/sync?force=true`, { method: "POST" });
+        const n = r && (r.imported ?? r.new_matches ?? r.matches_imported);
+        toast(isNum(n) ? `Готово, новых матчей: ${n}` : "Данные обновлены");
+        after && after();
+      } catch (e) {
+        toast(friendlyError(e), true);
+        btn.disabled = false;
+        btn.innerHTML = `${I.refresh} Обновить`;
+      }
+    });
+  };
+
+  /** Оценка показателя относительно нормы уровня. */
+  App.benchTag = function (bench, key, value) {
+    const b = bench && bench.metrics && bench.metrics[key];
+    if (!b || !isNum(value)) return "";
+    if (value > b.p75) return `<span class="tag good">▲ выше нормы</span>`;
+    if (value < b.p25) return `<span class="tag bad">▼ ниже нормы</span>`;
+    return `<span class="tag norm">в норме</span>`;
+  };
+
+  // ---------- названия показателей ----------
+
+  App.METRICS = {
+    matches: ["Матчей", 0], rounds: ["Раундов", 0], wins: ["Побед", 0], losses: ["Поражений", 0],
+    win_rate: ["Win rate", 1, "%"], kd: ["K/D", 2], kr: ["K/R", 2], adr: ["ADR", 1],
+    hs_percent: ["HS%", 1, "%"], kills_per_match: ["Убийств за матч", 1],
+    deaths_per_round: ["Смертей за раунд", 2], assists_per_round: ["Ассистов за раунд", 2],
+    mvps_per_match: ["MVP за матч", 2], multikills_per_round: ["Мультикиллы за раунд", 3],
+    entry_rate: ["Частота entry", 3], entry_win_rate: ["Успешность entry", 1, "%"],
+    first_kills_per_round: ["Первых убийств за раунд", 3],
+    clutch_1v1_win_rate: ["Клатчи 1v1", 1, "%"], clutch_1v2_win_rate: ["Клатчи 1v2", 1, "%"],
+    utility_per_round: ["Гранат за раунд", 3], utility_damage_per_round: ["Урон гранатами за раунд", 2],
+    utility_success_rate: ["Успешность гранат", 1, "%"], flashes_per_round: ["Флешек за раунд", 3],
+    flash_success_rate: ["Успешность флешек", 1, "%"], enemies_flashed_per_round: ["Ослеплено за раунд", 3],
+    sniper_kills_per_round: ["AWP-убийств за раунд", 3], sniper_kill_share: ["Доля AWP-убийств", 1, "%"],
+  };
+
+  App.metricLabel = (k) => (App.METRICS[k] || [k])[0];
+  App.metricValue = (k, v) => {
+    const m = App.METRICS[k] || [k, 2];
+    if (!isNum(v)) return "—";
+    return fmt(v, m[1]) + (m[2] || "");
+  };
+})();

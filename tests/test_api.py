@@ -129,3 +129,33 @@ def test_ai_unavailable_503(client, monkeypatch):
     r = client.post("/api/players/tester/ai-advice")
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "ai_unavailable"
+
+
+def test_players_list(client, monkeypatch):
+    monkeypatch.setattr(stats_service, "list_players", lambda limit: [
+        {"nickname": "tester", "current_elo": 2000, "skill_level": 10, "matches_in_db": 50},
+    ][:limit])
+    r = client.get("/api/players?limit=5")
+    assert r.status_code == 200
+    assert r.json()[0]["nickname"] == "tester"
+
+
+@pytest.mark.parametrize("path, script", [
+    ("/", "index.js"),
+    ("/player/tester", "player.js"),
+    ("/player/tester/matches", "matches.js"),
+    ("/player/tester/insights", "insights.js"),
+    ("/compare?a=one&b=two", "compare.js"),
+    ("/ai?id=abc", "ai.js"),
+])
+def test_site_pages(client, path, script):
+    r = client.get(path)
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert f"/static/js/{script}" in r.text
+
+
+def test_static_assets(client):
+    for path in ("/static/css/app.css", "/static/js/core.js"):
+        r = client.get(path)
+        assert r.status_code == 200, path

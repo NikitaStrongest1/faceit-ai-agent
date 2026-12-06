@@ -1,16 +1,18 @@
-"""Веб-API FACEIT Analytics.
+"""Веб-API и сайт FACEIT Analytics.
 
-Запуск:  .venv/bin/uvicorn app.main:app --reload
-Документация: http://127.0.0.1:8000/docs
+Запуск:  uvicorn app.main:app --reload
+Сайт: http://127.0.0.1:8000   Документация API: http://127.0.0.1:8000/docs
 """
 
 import os
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from services import stats_service as stats
@@ -125,6 +127,13 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/api/players")
+def players_list(limit: int = Query(50, ge=1, le=500)):
+    """Игроки, которые уже загружены в базу."""
+
+    return _json(stats.list_players(limit))
+
+
 @app.get("/api/players/{nickname}")
 def player_profile(nickname: str):
     """Профиль игрока из базы. Новый игрок загружается автоматически."""
@@ -237,3 +246,43 @@ def ai_advice(nickname: str, body: AdviceRequest | None = None):
 @app.get("/api/benchmarks/{skill_level}")
 def benchmarks(skill_level: int):
     return _json(stats.get_benchmarks(skill_level))
+
+
+# ---------- сайт ----------
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+
+
+def _page(name):
+    return FileResponse(WEB_DIR / f"{name}.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/", include_in_schema=False)
+def page_home():
+    return _page("index")
+
+
+@app.get("/player/{nickname}", include_in_schema=False)
+def page_player(nickname: str):
+    return _page("player")
+
+
+@app.get("/player/{nickname}/matches", include_in_schema=False)
+def page_matches(nickname: str):
+    return _page("matches")
+
+
+@app.get("/player/{nickname}/insights", include_in_schema=False)
+def page_insights(nickname: str):
+    return _page("insights")
+
+
+@app.get("/compare", include_in_schema=False)
+def page_compare():
+    return _page("compare")
+
+
+@app.get("/ai", include_in_schema=False)
+def page_ai():
+    return _page("ai")
