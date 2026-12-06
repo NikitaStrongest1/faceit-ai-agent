@@ -1,26 +1,56 @@
 {
-  "_help": "Каталог тренировок. url: ссылка на режим или карту мастерской (null = заглушка «ссылка скоро»). image: ссылка на картинку или путь /static/img/training/<файл>; null = обложка, нарисованная сайтом.",
+  "_help": "Каталог тренировок. url: ссылка на режим или карту мастерской (null = «ссылка скоро»). image: ссылка на картинку (сейчас берутся с cloud.cybershoke.net и Steam Workshop) или путь /static/img/training/<файл>; null = обложка, нарисованная сайтом.",
   "site": "https://cybershoke.net/ru/cs2/servers",
   "categories": {
     "duels": {
-      "title": {"ru": "Дуэли и аим", "en": "Duels and aim"},
-      "goal": {"ru": "Выигрывать больше перестрелок один на один", "en": "Win more one-on-one fights"}
+      "title": {
+        "ru": "Дуэли и аим",
+        "en": "Duels and aim"
+      },
+      "goal": {
+        "ru": "Выигрывать больше перестрелок один на один",
+        "en": "Win more one-on-one fights"
+      }
     },
     "pistols": {
-      "title": {"ru": "Пистолеты", "en": "Pistols"},
-      "goal": {"ru": "Больше убийств в пистолетных и эко-раундах", "en": "More kills in pistol and eco rounds"}
+      "title": {
+        "ru": "Пистолеты",
+        "en": "Pistols"
+      },
+      "goal": {
+        "ru": "Больше убийств в пистолетных и эко-раундах",
+        "en": "More kills in pistol and eco rounds"
+      }
     },
     "utility": {
-      "title": {"ru": "Гранаты", "en": "Utility"},
-      "goal": {"ru": "Выучить раскидки и бросать гранаты с пользой", "en": "Learn lineups and get value from utility"}
+      "title": {
+        "ru": "Гранаты",
+        "en": "Utility"
+      },
+      "goal": {
+        "ru": "Выучить раскидки и бросать гранаты с пользой",
+        "en": "Learn lineups and get value from utility"
+      }
     },
     "clutch": {
-      "title": {"ru": "Клатчи", "en": "Clutches"},
-      "goal": {"ru": "Чаще вытаскивать раунды в меньшинстве", "en": "Win more rounds when outnumbered"}
+      "title": {
+        "ru": "Клатчи",
+        "en": "Clutches"
+      },
+      "goal": {
+        "ru": "Чаще вытаскивать раунды в меньшинстве",
+        "en": "Win more rounds when outnumbered"
+      }
     },
     "entry": {
-      "title": {"ru": "Entry и префайры", "en": "Entry and prefires"},
-      "goal": {"ru": "Выигрывать первую дуэль при заходе на точку", "en": "Win the opening duel on site entries"}
+      "title": {
+        "ru": "Entry и префайры",
+        "en": "Entry and prefires"
+      },
+      "goal": {
+        "ru": "Выигрывать первую дуэль при заходе на точку",
+        "en": "Win the opening duel on site entries"
+      }
     }
   },
   "items": [
@@ -28,69 +58,196 @@
       "id": "duels",
       "category": "duels",
       "kind": "mode",
-      "title": {"ru": "Дуэли 1v1", "en": "1v1 Duels"},
-      "description": {"ru": "Серверы дуэлей на Cybershoke: много коротких перестрелок подряд, учат первому выстрелу и контролю отдачи.", "en": "Cybershoke duel servers: many short fights in a row, train first-shot accuracy and recoil control."},
+      "title": {
+        "ru": "Дуэли 1v1",
+        "en": "1v1 Duels"
+      },
+      "description": {
+        "ru": "Серверы дуэлей на Cybershoke: много коротких перестрелок подряд, учат первому выстрелу и контролю отдачи.",
+        "en": "Cybershoke duel servers: many short fights in a row, train first-shot accuracy and recoil control."
+      },
       "url": "https://cybershoke.net/ru/cs2/servers/duels",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/modes/2/DUELS.jpg"
     },
     {
       "id": "dm",
       "category": "duels",
       "kind": "mode",
-      "title": {"ru": "Deathmatch", "en": "Deathmatch"},
-      "description": {"ru": "15–20 минут DM перед игрой: прицел на уровне головы, стрельба с места, короткие очереди.", "en": "15–20 minutes of DM before playing: crosshair at head level, shoot while stopped, short bursts."},
+      "title": {
+        "ru": "Deathmatch",
+        "en": "Deathmatch"
+      },
+      "description": {
+        "ru": "15–20 минут DM перед игрой: прицел на уровне головы, стрельба с места, короткие очереди.",
+        "en": "15–20 minutes of DM before playing: crosshair at head level, shoot while stopped, short bursts."
+      },
       "url": "https://cybershoke.net/ru/cs2/servers/dm",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/modes/2/DM.jpg"
+    },
+    {
+      "id": "hsdm",
+      "category": "duels",
+      "kind": "mode",
+      "title": {
+        "ru": "HSDM (только в голову)",
+        "en": "HSDM (headshots only)"
+      },
+      "description": {
+        "ru": "Deathmatch, где засчитываются только попадания в голову: ставит прицел на уровень головы. Особенно полезно при низком HS%.",
+        "en": "Deathmatch where only headshots count: trains crosshair placement at head level. Great for a low HS%."
+      },
+      "url": "https://cybershoke.net/ru/cs2/servers/hsdm",
+      "image": "https://cloud.cybershoke.net/img/modes/2/HSDM.jpg"
+    },
+    {
+      "id": "csstats_training",
+      "category": "duels",
+      "kind": "workshop",
+      "title": {
+        "ru": "CSStats Training Map",
+        "en": "CSStats Training Map"
+      },
+      "description": {
+        "ru": "Aim-карта мастерской (CSGOHUB): разминка прицела и реакции 10–15 минут перед игрой.",
+        "en": "Workshop aim map (CSGOHUB): 10–15 minute aim and reaction warm-up before playing."
+      },
+      "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3070389038",
+      "image": "https://images.steamusercontent.com/ugc/14656302576478546136/3A48BFA3D7BEC75EBEF8D848081F8223C8808756/?imw=512&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false"
     },
     {
       "id": "pistoldm",
       "category": "pistols",
       "kind": "mode",
-      "title": {"ru": "Pistol DM", "en": "Pistol DM"},
-      "description": {"ru": "Deathmatch только на пистолетах: тап в голову из USP, Glock и Deagle, темп выстрелов.", "en": "Pistol-only deathmatch: head taps with USP, Glock and Deagle, shot timing."},
+      "title": {
+        "ru": "Pistol DM",
+        "en": "Pistol DM"
+      },
+      "description": {
+        "ru": "Deathmatch только на пистолетах: тап в голову из USP, Glock и Deagle, темп выстрелов.",
+        "en": "Pistol-only deathmatch: head taps with USP, Glock and Deagle, shot timing."
+      },
       "url": "https://cybershoke.net/ru/cs2/servers/pistoldm",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/modes/2/PISTOLDM.jpg"
     },
     {
       "id": "nade_guide",
       "category": "utility",
       "kind": "guide",
-      "title": {"ru": "Гайд по раскидкам", "en": "Lineup guide"},
-      "description": {"ru": "Раскидки смоков, молотовов и флешек по картам твоего пула. Выучи 2–3 на свою позицию на каждой карте.", "en": "Smoke, molotov and flash lineups for the maps you play. Learn 2–3 for your position on each map."},
+      "title": {
+        "ru": "Гайд по раскидкам",
+        "en": "Lineup guide"
+      },
+      "description": {
+        "ru": "Раскидки смоков, молотовов и флешек по картам твоего пула. Выучи 2–3 на свою позицию на каждой карте.",
+        "en": "Smoke, molotov and flash lineups for the maps you play. Learn 2–3 for your position on each map."
+      },
       "url": "/nades",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/maps/2/de_mirage.jpg"
     },
     {
       "id": "clutch",
       "category": "clutch",
       "kind": "mode",
-      "title": {"ru": "Клатч-режим", "en": "Clutch mode"},
-      "description": {"ru": "Раунды 1vX: тренирует тайминги, игру по звуку и изоляцию дуэлей.", "en": "1vX rounds: trains timing, playing by sound and isolating duels."},
+      "title": {
+        "ru": "Клатч-режим",
+        "en": "Clutch mode"
+      },
+      "description": {
+        "ru": "Раунды 1vX: тренирует тайминги, игру по звуку и изоляцию дуэлей.",
+        "en": "1vX rounds: trains timing, playing by sound and isolating duels."
+      },
       "url": "https://cybershoke.net/ru/cs2/servers/clutch",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/modes/2/CLUTCH.jpg"
     },
     {
       "id": "retake",
       "category": "clutch",
       "kind": "mode",
-      "title": {"ru": "Ретейки", "en": "Retakes"},
-      "description": {"ru": "Ретейк точки в меньшинстве и с бомбой на таймере: решения под давлением времени.", "en": "Retaking a site while outnumbered with the bomb ticking: decisions under time pressure."},
+      "title": {
+        "ru": "Ретейки",
+        "en": "Retakes"
+      },
+      "description": {
+        "ru": "Ретейк точки в меньшинстве и с бомбой на таймере: решения под давлением времени.",
+        "en": "Retaking a site while outnumbered with the bomb ticking: decisions under time pressure."
+      },
       "url": "https://cybershoke.net/ru/cs2/servers/retake",
-      "image": null
+      "image": "https://cloud.cybershoke.net/img/modes/2/RETAKE.jpg"
     },
     {
-      "id": "prefire",
+      "id": "yprac_hub",
       "category": "entry",
       "kind": "workshop",
-      "title": {"ru": "Prefire-карты", "en": "Prefire maps"},
-      "description": {"ru": "Карты мастерской с ботами на стандартных позициях: учат префайрить углы при заходе на точку.", "en": "Workshop maps with bots in common spots: teach you to prefire angles when entering a site."},
-      "url": null,
-      "image": null
+      "title": {
+        "ru": "Yprac Hub",
+        "en": "Yprac Hub"
+      },
+      "description": {
+        "ru": "Набор тренировок от Yesber на картах пула, включая prefire-режим: боты на стандартных позициях.",
+        "en": "Yesber's practice hub for pool maps, including a prefire mode with bots in common spots."
+      },
+      "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3070715607",
+      "image": "https://images.steamusercontent.com/ugc/15407705735430208972/FF4B634F040E946D0353C8CEEFC07D8C6E957DCB/?imw=512&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false"
+    },
+    {
+      "id": "dust2_prefire",
+      "category": "entry",
+      "kind": "workshop",
+      "title": {
+        "ru": "Dust 2 Prefire",
+        "en": "Dust 2 Prefire"
+      },
+      "description": {
+        "ru": "Prefire-карта Dust2: заходы на точки и проверка углов по ботам.",
+        "en": "Dust2 prefire map: site entries and clearing angles against bots."
+      },
+      "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3295650711",
+      "image": "https://images.steamusercontent.com/ugc/13669683510707413804/6F8B51B2A1C6C4D336EC09D6E01E1F6637D251FF/?imw=512&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false"
+    },
+    {
+      "id": "inferno_prefire",
+      "category": "entry",
+      "kind": "workshop",
+      "title": {
+        "ru": "5E Prac Inferno Prefire",
+        "en": "5E Prac Inferno Prefire"
+      },
+      "description": {
+        "ru": "Prefire-карта Inferno из серии 5E Prac: углы на заходах на A и B.",
+        "en": "Inferno prefire map from the 5E Prac series: angles on A and B entries."
+      },
+      "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3251878584",
+      "image": "https://images.steamusercontent.com/ugc/11539879658809993346/CE086742640DC4D2ABC2C239CF6AE52E6E3481C8/?imw=512&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false"
+    },
+    {
+      "id": "anubis_prefire",
+      "category": "entry",
+      "kind": "workshop",
+      "title": {
+        "ru": "Anubis Prefire",
+        "en": "Anubis Prefire"
+      },
+      "description": {
+        "ru": "Prefire-карта Anubis: стандартные позиции защиты при заходе.",
+        "en": "Anubis prefire map: common defensive spots when entering."
+      },
+      "url": "https://steamcommunity.com/sharedfiles/filedetails/?id=3307639951",
+      "image": "https://images.steamusercontent.com/ugc/10631093196699700061/EF0249FBEA908759D1E9329BDE941B0E5BE6C26E/?imw=512&ima=fit&impolicy=Letterbox&imcolor=%23000000&letterbox=false"
     }
   ],
   "nades": {
     "source": "https://cs2nades.gg",
-    "maps": ["de_mirage", "de_inferno", "de_dust2", "de_ancient", "de_nuke", "de_anubis", "de_overpass", "de_vertigo"],
-    "url": "https://cs2nades.gg/map/{map}"
+    "maps": [
+      "de_mirage",
+      "de_inferno",
+      "de_dust2",
+      "de_ancient",
+      "de_nuke",
+      "de_anubis",
+      "de_overpass",
+      "de_vertigo"
+    ],
+    "url": "https://cs2nades.gg/map/{map}",
+    "image": "https://cloud.cybershoke.net/img/maps/2/{map}.jpg"
   }
 }

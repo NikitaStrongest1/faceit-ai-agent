@@ -44,7 +44,9 @@
           const top = s && i < 3;
           const url = nades.url.replace("{map}", m.replace(/^de_/, ""));
           return `<a class="train-card nade-map${top ? " mine" : ""}" href="${esc(url)}" target="_blank" rel="noopener">
-            <div class="train-cover c-utility"><span class="ic">${App.trainIcons.utility}</span>
+            <div class="train-cover c-utility${nades.image ? " has-img" : ""}">${nades.image
+              ? `<img src="${esc(nades.image.replace("{map}", m))}" alt="" loading="lazy">`
+              : `<span class="ic">${App.trainIcons.utility}</span>`}
               <span class="kind">${top ? "Твоя карта" : "Карта пула"}</span>
               <span class="name">${esc(mapName(m))}</span></div>
             <div class="train-body">
