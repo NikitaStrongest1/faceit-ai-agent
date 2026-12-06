@@ -468,8 +468,18 @@
 
   // ---------- состояния ----------
 
+  /** Счётчик секунд ожидания: <span data-since="timestamp">. */
+  App.since = () => `<span class="chip orange" data-since="${Date.now()}">0 с</span>`;
+  setInterval(() => {
+    document.querySelectorAll("[data-since]").forEach((el) => {
+      el.textContent = Math.round((Date.now() - Number(el.dataset.since)) / 1000) + " с";
+    });
+  }, 1000);
+
   App.loading = (text = "Загружаем статистику…") =>
-    `<div class="state"><div class="loader"></div><h3>${esc(text)}</h3><p>Новый игрок загружается с FACEIT при первом открытии, это может занять до минуты.</p></div>`;
+    `<div class="state"><div class="loader"></div><h3>${esc(text)}</h3>
+      <p>Новый игрок загружается с FACEIT при первом открытии: импорт последних 100 матчей занимает до пары минут.</p>
+      ${App.since()}</div>`;
 
   App.errorState = (e, retry) => {
     const id = "r" + Math.random().toString(36).slice(2);

@@ -1071,3 +1071,31 @@ table.data tr.me td:first-child { box-shadow: inset 3px 0 0 var(--orange); }
 .tag.good { border: 1px solid rgba(61, 220, 132, 0.3); }
 .tag.bad { border: 1px solid rgba(255, 77, 94, 0.3); }
 .tag.norm { border: 1px solid var(--border); }
+
+/* ---------- выбор игрока в матче ---------- */
+
+.picker-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.picker-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; display: flex; gap: 8px; align-items: center; }
+.picker-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.pchip {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; cursor: pointer;
+  background: #000; border: 1px solid var(--border); color: var(--text);
+  font-weight: 700; font-size: 14px;
+  transition: border-color .15s, background .15s, transform .1s;
+}
+.pchip:hover { transform: translateY(-1px); }
+.pchip.a:hover { border-color: rgba(255, 85, 0, .6); }
+.pchip.b:hover { border-color: rgba(79, 168, 255, .6); }
+.pchip .pk { font-size: 12px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pchip .star { color: var(--orange); }
+.pchip.on { background: var(--orange); border-color: var(--orange); color: #000; box-shadow: 0 0 16px rgba(255, 85, 0, .35); }
+.pchip.on .pk, .pchip.on .star { color: rgba(0, 0, 0, .65); }
+
+.focus-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.focus-loading { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--orange-soft); border: 1px solid rgba(255, 85, 0, .3); font-size: 13px; color: var(--text-2); margin-bottom: 10px; }
+.focus-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+@media (max-width: 760px) {
+  .picker-teams { grid-template-columns: 1fr; }
+}
