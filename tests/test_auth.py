@@ -5,7 +5,14 @@ import pytest
 import app.main as api
 from services import security
 from services.rate_limit import RateLimitExceeded, RateLimiter
-from tests.test_api import client, signup  # noqa: F401  (фикстура)
+from tests.test_api import anon_client, signup  # noqa: F401  (фикстура)
+
+
+@pytest.fixture
+def client(anon_client):  # noqa: F811
+    """Здесь тесты начинают гостем и сами регистрируются."""
+
+    return anon_client
 
 
 def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None, **kw):
@@ -233,5 +240,6 @@ def test_ai_daily_limit(client, ai, monkeypatch):
 
 
 def test_sync_rate_limit(client):
+    signup(client)
     codes = [client.post("/api/players/tester/sync").status_code for _ in range(7)]
     assert codes[-1] == 429

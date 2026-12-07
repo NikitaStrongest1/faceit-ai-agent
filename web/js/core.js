@@ -101,6 +101,10 @@
     try { data = await res.json(); } catch (e) { /* пустой ответ */ }
     if (!res.ok) {
       const err = data && data.error;
+      // сессия закончилась: сайт только для вошедших, ведём на вход
+      if (res.status === 401 && err && err.code === "auth_required" && !location.pathname.startsWith("/login")) {
+        location.href = App.loginUrl();
+      }
       let msg = err ? err.message : `Ошибка ${res.status}`;
       if (!err && data && Array.isArray(data.detail)) msg = "Неверные параметры фильтра";
       throw new ApiError(res.status, err ? err.code : "http_" + res.status, msg);
@@ -190,14 +194,15 @@
     ];
     const header = document.createElement("header");
     header.className = "topbar";
+    const guest = active === "login";  // на странице входа меню и поиск не нужны: сайт закрыт для гостей
     header.innerHTML = `
-      <div class="topbar-inner">
+      <div class="topbar-inner${guest ? " guest" : ""}">
         <a class="brand" href="/"><span class="brand-mark">${I.logo}</span><span>Faceit<b>Stats</b></span></a>
-        <nav class="nav">
+        <nav class="nav"${guest ? " hidden" : ""}>
           ${items.map(([k, href, label]) =>
             `<a href="${href || "#"}" class="${k === active ? "active" : ""} ${href ? "" : "disabled"}">${label}</a>`).join("")}
         </nav>
-        <form class="top-search" autocomplete="off">
+        <form class="top-search" autocomplete="off"${guest ? " hidden" : ""}>
           ${I.search}<input name="q" placeholder="Ник на FACEIT" aria-label="Поиск игрока">
         </form>
         <div class="lang-switch" role="group" aria-label="Language">

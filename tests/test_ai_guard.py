@@ -7,7 +7,14 @@ import pytest
 import app.main as api
 from services import ai_analysis
 from services.ai_guard import GuardRejection, check_question, check_report, clean_question, wrap_question
-from tests.test_api import client, signup  # noqa: F401  (фикстура)
+from tests.test_api import anon_client, signup  # noqa: F401  (фикстура)
+
+
+@pytest.fixture
+def client(anon_client):  # noqa: F811
+    """Здесь тесты начинают гостем и сами регистрируются."""
+
+    return anon_client
 
 
 @pytest.mark.parametrize("question", [

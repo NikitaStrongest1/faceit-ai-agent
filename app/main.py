@@ -12,13 +12,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -768,6 +769,34 @@ def _page(name):
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
+# Без входа доступны только страница входа, вход/регистрация, статика и проверка здоровья.
+# Всё остальное (страницы сайта, API статистики, ИИ, документация API) только для пользователей.
+PUBLIC_PATHS = {"/login", "/api/health", "/api/auth/login", "/api/auth/register",
+                "/api/auth/logout", "/api/auth/me", "/favicon.ico"}
+PUBLIC_PREFIXES = ("/static/",)
+
+
+def _is_public(path):
+    return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
+
+
+async def _login_gate(request: Request):
+    """Ответ для гостя на закрытый адрес: страницы ведут на /login, API отвечает 401."""
+
+    path = request.url.path
+    if _is_public(path):
+        return None
+    try:
+        user = await run_in_threadpool(current_user, request)
+    except psycopg.OperationalError as error:
+        return _db_unavailable(request, error)
+    if user:
+        return None
+    if path.startswith("/api/"):
+        return _error(401, "auth_required", "Войдите в аккаунт, чтобы пользоваться сайтом")
+    target = path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse("/login?next=" + quote(target, safe=""), status_code=303)
+
 
 @app.middleware("http")
 async def _guard_and_headers(request: Request, call_next):
@@ -775,6 +804,7 @@ async def _guard_and_headers(request: Request, call_next):
 
     - запросы, меняющие данные, принимаются только со своего сайта (проверка Origin);
     - слишком большие тела запросов отклоняются;
+    - гость (без входа) видит только страницу входа;
     - статику браузер каждый раз проверяет (ETag), а не держит старую копию.
     """
 
@@ -787,7 +817,13 @@ async def _guard_and_headers(request: Request, call_next):
         if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
             return _error(413, "too_large", "Слишком большой запрос")
 
-    response = await call_next(request)
+    gate = await _login_gate(request)
+    if gate is not None:
+        return _with_headers(path, gate)
+    return _with_headers(path, await call_next(request))
+
+
+def _with_headers(path, response):
     if path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     if path.startswith("/api/me") or path.startswith("/api/auth"):

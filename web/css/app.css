@@ -1371,3 +1371,5 @@ table.data th, .duel .mname, .ring-l, .map-row small, small {
   .stat-tile .big { font-size: 28px; }
   table.data td, table.data th { padding: 9px 10px; }
 }
+
+.topbar-inner.guest .lang-switch { margin-left: auto; }

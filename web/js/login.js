@@ -5,8 +5,8 @@
   const root = document.getElementById("app");
   const sp = new URLSearchParams(location.search);
   // возвращаемся только на страницы своего сайта
-  const rawNext = sp.get("next") || "/account";
-  const next = /^\/(?!\/)/.test(rawNext) && !rawNext.startsWith("/login") ? rawNext : "/account";
+  const rawNext = sp.get("next") || "/";
+  const next = /^\/(?![\/\\])/.test(rawNext) && !rawNext.startsWith("/login") ? rawNext : "/";
   let mode = sp.get("mode") === "register" ? "register" : "login";
 
   function render() {
@@ -20,8 +20,8 @@
           </div>
           <h1>${reg ? "Создать аккаунт" : "С возвращением"}</h1>
           <p class="sub">${reg
-            ? "Аккаунт нужен для ИИ-тренера: разборы и сохранённые игроки будут только вашими и доступны с любого устройства."
-            : "Войдите, чтобы открыть свои ИИ-разборы и сохранённых игроков."}</p>
+            ? "Статистика FACEIT, сравнение игроков и ИИ-тренер доступны после регистрации. Разборы и сохранённые игроки будут только вашими."
+            : "Войдите, чтобы открыть статистику, свои ИИ-разборы и сохранённых игроков."}</p>
           <form class="auth-form" autocomplete="on" novalidate>
             <div class="field"><label for="username">Логин</label>
               <input class="input" id="username" name="username" autocomplete="username" required

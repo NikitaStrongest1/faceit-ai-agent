@@ -336,7 +336,10 @@
     "Не короче 8 символов": "At least 8 characters", "Показать пароль": "Show password",
     "Аккаунт нужен для ИИ-тренера: разборы и сохранённые игроки будут только вашими и доступны с любого устройства.":
       "An account is needed for the AI coach: your reviews and saved players stay private and available on any device.",
-    "Войдите, чтобы открыть свои ИИ-разборы и сохранённых игроков.": "Sign in to open your AI reviews and saved players.",
+    "Войдите, чтобы открыть статистику, свои ИИ-разборы и сохранённых игроков.": "Sign in to open stats, your AI reviews and saved players.",
+    "Статистика FACEIT, сравнение игроков и ИИ-тренер доступны после регистрации. Разборы и сохранённые игроки будут только вашими.":
+      "FACEIT stats, player comparison and the AI coach are available after sign-up. Your reviews and saved players stay private.",
+    "Войдите в аккаунт, чтобы пользоваться сайтом": "Sign in to use the site",
     "Логин: латинские буквы, цифры, точка, _ или -. Пароль храним только в виде хэша.":
       "Username: Latin letters, digits, dot, _ or -. We store only a hash of your password.",
     "Логин: от 3 до 32 символов, латинские буквы, цифры, точка, _ или -": "Username: 3 to 32 characters, Latin letters, digits, dot, _ or -",

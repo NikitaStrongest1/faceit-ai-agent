@@ -81,6 +81,9 @@ Transaction pooler Supabase (порт 6543) не подходит: psycopg ис�
 
 ## Аккаунты и безопасность
 
+- Сайт только для зарегистрированных: гость видит лишь `/login` (вход и регистрация).
+  Остальные страницы и документация API перенаправляют на `/login?next=...`,
+  API отвечает 401 `auth_required`. Открыты только `/api/health`, `/api/auth/*` и `/static/`.
 - Пароли: scrypt с солью (`services/security.py`), в базе только хэш.
 - Сессия: случайный токен в cookie `fa_session` (HttpOnly, SameSite=Lax, Secure на HTTPS
   или с `COOKIE_SECURE=1`), в базе хранится только SHA-256 токена, срок `SESSION_DAYS` (30).

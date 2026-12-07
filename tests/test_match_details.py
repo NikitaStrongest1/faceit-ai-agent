@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from services.match_details import parse_scoreboard
-from tests.test_api import client  # noqa: F401  фикстура
+from tests.test_api import anon_client, client  # noqa: F401  фикстуры
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "match_stats.json").read_text(encoding="utf-8"))
 

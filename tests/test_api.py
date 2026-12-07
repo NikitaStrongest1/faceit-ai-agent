@@ -17,7 +17,9 @@ PROFILE = {"db_id": 1, "nickname": "tester", "skill_level": 10, "elo_history": [
 
 
 @pytest.fixture
-def client(monkeypatch):
+def anon_client(monkeypatch):
+    """Клиент без входа (гость). База и FACEIT подменены."""
+
     calls = {}
 
     def profile(nickname):
@@ -56,6 +58,59 @@ def signup(client, username="player1", password="s3cret-pass"):
     r = client.post("/api/auth/register", json={"username": username, "password": password})
     assert r.status_code == 201, r.text
     return r.json()["user"]
+
+
+@pytest.fixture
+def client(anon_client):
+    """Клиент вошедшего пользователя: без входа сайт закрыт."""
+
+    signup(anon_client, "tester_user")
+    return anon_client
+
+
+@pytest.mark.parametrize("path", [
+    "/", "/player/tester", "/player/tester/matches", "/compare?a=one&b=two", "/ai?id=abc",
+    "/nades", "/account", "/docs", "/openapi.json",
+])
+def test_guest_pages_redirect_to_login(anon_client, path):
+    r = anon_client.get(path, follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/login?next=%2F")
+
+
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/api/players"), ("GET", "/api/players/tester"), ("GET", "/api/players/tester/stats"),
+    ("GET", "/api/compare?a=one&b=two"), ("GET", "/api/matches/1-abc"), ("GET", "/api/training/catalog"),
+    ("GET", "/api/benchmarks/10"), ("POST", "/api/players/tester/sync"),
+    ("POST", "/api/players/tester/ai-advice"), ("GET", "/api/me/reports"),
+])
+def test_guest_api_401(anon_client, method, path):
+    r = anon_client.request(method, path)
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "auth_required"
+    assert anon_client.calls == {}  # до статистики дело не дошло
+
+
+@pytest.mark.parametrize("path", ["/login", "/api/health", "/api/auth/me", "/static/js/core.js", "/static/css/app.css"])
+def test_public_paths(anon_client, path):
+    assert anon_client.get(path).status_code == 200
+
+
+def test_redirect_keeps_query(anon_client):
+    r = anon_client.get("/player/tester/matches?last_n=20&map=de_nuke", follow_redirects=False)
+    assert r.headers["location"] == "/login?next=%2Fplayer%2Ftester%2Fmatches%3Flast_n%3D20%26map%3Dde_nuke"
+
+
+def test_forged_cookie_is_guest(anon_client):
+    anon_client.cookies.set("fa_session", "forged")
+    assert anon_client.get("/api/players").status_code == 401
+    assert anon_client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_logout_closes_site(client):
+    assert client.get("/api/players/tester").status_code == 200
+    client.post("/api/auth/logout")
+    assert client.get("/api/players/tester").status_code == 401
 
 
 def test_stats_filters_are_passed(client):
