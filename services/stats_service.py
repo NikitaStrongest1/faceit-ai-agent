@@ -549,3 +549,51 @@ def _percentile(values, q):
     low = int(position)
     high = min(low + 1, len(values) - 1)
     return round(values[low] + (values[high] - values[low]) * (position - low), 3)
+
+
+# ---------- строки матчей для целей, дневника и норм ----------
+
+def get_match_rows(nickname, limit=600):
+    """Последние матчи игрока со всеми суммируемыми полями (новые первыми).
+
+    Один запрос к базе, дальше цели, недели и «до/после» считаются в Python
+    через aggregate_rows.
+    """
+
+    cte, params = _filtered_rows_cte(StatsFilter(nickname, last_n=limit))
+    query = cte + f"""
+        SELECT finished_at, map_name, rounds_played, damage, adr,
+               {_win_expr()} AS won,
+               {", ".join(SUM_COLUMNS)}
+        FROM rows ORDER BY finished_at DESC NULLS LAST;
+    """
+    with get_connection() as connection:
+        rows = _fetch_dicts(connection, query, params)
+    if not rows:
+        get_player_profile(nickname)
+    return rows
+
+
+def aggregate_rows(rows):
+    """Показатели compute_metrics по списку строк матчей (как SQL-агрегат get_stats)."""
+
+    def total(key):
+        values = [_num(r.get(key)) for r in rows if r.get(key) is not None]
+        return sum(values) if values else None
+
+    adrs = [_num(r["adr"]) for r in rows if r.get("adr") is not None]
+    dates = [r["finished_at"] for r in rows if r.get("finished_at")]
+    won = [r.get("won", r.get("win")) for r in rows]
+    sums = {
+        "matches": len(rows),
+        "rounds": total("rounds_played"),
+        "wins": sum(1 for w in won if w is True),
+        "losses": sum(1 for w in won if w is False),
+        "damage_rounds": sum(1 for r in rows
+                             if r.get("damage") is not None and r.get("rounds_played") is not None),
+        "avg_adr": sum(adrs) / len(adrs) if adrs else None,
+        "first_match_at": min(dates) if dates else None,
+        "last_match_at": max(dates) if dates else None,
+        **{c: total(c) for c in SUM_COLUMNS},
+    }
+    return compute_metrics(sums)

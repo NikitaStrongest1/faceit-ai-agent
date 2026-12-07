@@ -190,6 +190,7 @@
       ["insights", p ? p + "/insights" + q : "", "Сильные стороны"],
       ["nades", "/nades", "Раскидки"],
       ["compare", "/compare" + (nick ? "?a=" + encodeURIComponent(nick) : ""), "Сравнение"],
+      ["progress", "/progress", "Прогресс"],
       ["ai", "/ai", "ИИ-инсайты"],
     ];
     const header = document.createElement("header");

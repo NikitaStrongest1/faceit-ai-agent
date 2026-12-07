@@ -10,7 +10,9 @@ from services.faceit_api import FaceitRateLimitError
 from services.faceit_import import PlayerNotFoundError
 from services.rate_limit import limiter
 from services.stats_service import compute_metrics
+from services import level_norms
 from tests.fake_accounts import FakeAccounts
+from tests.fake_personal import FakePersonal
 from tests.test_metrics_insights import sums
 
 PROFILE = {"db_id": 1, "nickname": "tester", "skill_level": 10, "elo_history": []}
@@ -47,10 +49,18 @@ def anon_client(monkeypatch):
     monkeypatch.setattr(api, "sync_player", fake_sync)
     store = FakeAccounts()
     monkeypatch.setattr(api, "accounts", store)
+    # цели, дневник и нормы уровня тоже без базы и без FACEIT
+    personal_store = FakePersonal()
+    monkeypatch.setattr(api, "personal", personal_store)
+    monkeypatch.setattr(stats_service, "get_match_rows", lambda nickname, limit=600: [])
+    monkeypatch.setattr(level_norms, "load_level_rows", lambda *a, **k: [])
+    monkeypatch.setattr(level_norms, "pending_matches", lambda *a, **k: [])
+    monkeypatch.setattr(level_norms, "refresh_samples", lambda *a, **k: {"matches": 0, "samples_added": 0})
     limiter.reset()
     test_client = TestClient(api.app)
     test_client.calls = calls
     test_client.store = store
+    test_client.personal = personal_store
     return test_client
 
 

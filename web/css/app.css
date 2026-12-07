@@ -1373,3 +1373,71 @@ table.data th, .duel .mname, .ring-l, .map-row small, small {
 }
 
 .topbar-inner.guest .lang-switch { margin-left: auto; }
+
+/* ---------- прогресс: цели, дневник тренировок, нормы уровня ---------- */
+
+.progress-tabs a { padding: 7px 14px; border-radius: 8px; font-weight: 700; font-size: 13px; color: var(--text-2); }
+.progress-tabs a:hover { color: var(--text); background: var(--surface-3); }
+html { scroll-padding-top: 130px; scroll-behavior: smooth; }
+a.link { color: var(--orange-2); font-weight: 700; }
+a.link:hover { text-decoration: underline; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--small-text); cursor: pointer; }
+.check input { accent-color: var(--orange); }
+.up { color: var(--good); }
+.down { color: var(--bad); }
+.flat { color: var(--muted); }
+.good-text { color: var(--good); }
+.bad-text { color: #ff7482; }
+
+.goal-card { text-align: center; }
+.goal-card .card-head { justify-content: center; flex-wrap: wrap; }
+.goal-card.done { border-color: rgba(61, 220, 132, .35); }
+.goal-main { display: flex; justify-content: center; align-items: flex-end; gap: 28px; }
+.goal-main .v { font-size: 34px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.goal-target .v { color: var(--orange); font-size: 24px; }
+.goal-main small, .goal-meta small, .goal-empty { display: block; font-size: 13px; }
+.goal-bar { margin: 14px 0 6px; }
+.goal-card.done .goal-bar i { background: var(--good); }
+.goal-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.goal-chart { margin-top: 10px; min-height: 60px; }
+.goal-empty { padding: 24px 0; }
+.goal-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.goal-edit { display: flex; gap: 6px; flex-basis: 100%; justify-content: center; }
+.goal-edit .input { width: 120px; height: 32px; }
+.goal-new .stack-form .btn { align-self: stretch; }
+.goal-now-hint { font-size: 13px; text-align: center; }
+
+.journal-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.journal-form .span-all { grid-column: 1 / -1; }
+.journal-form .input, .journal-form .select { width: 100%; }
+.journal-chart { margin-top: 16px; }
+.entries { display: grid; gap: 6px; margin-top: 14px; max-height: 360px; overflow-y: auto; text-align: left; }
+.entry-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.entry-text { flex: 1; min-width: 0; font-size: 14px; }
+.entry-note { font-size: 13px; overflow-wrap: anywhere; }
+
+.effect { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-soft); text-align: center; }
+.effect-head { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.effect-head h3 { font-size: 16px; }
+.effect small { font-size: 13px; }
+.effect-metrics { display: grid; gap: 4px; margin-top: 8px; }
+.effect-metric { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+.effect-metric .name { color: var(--text-2); font-weight: 600; }
+.effect-metric .val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.norm-kpis .stat-tile { align-items: center; text-align: center; }
+.norm-kpis .stat-tile .big { display: flex; align-items: center; gap: 8px; }
+.norm-summary { margin: 14px 0 0; font-size: 14px; text-align: center; }
+.section-tight { margin-top: 16px; }
+.norm-row .name small { display: block; font-size: 12.5px; font-weight: 600; margin-top: 2px; }
+
+@media (max-width: 760px) {
+  .progress-tabs { width: 100%; }
+  .progress-tabs a { flex: 1; text-align: center; }
+  .journal-form { grid-template-columns: 1fr 1fr; }
+  .journal-form .field:first-child { grid-column: 1 / -1; }
+  .goal-main .v { font-size: 28px; }
+}
+.goal-new .card-head h2 svg, #journal .card-head h2 svg { width: 18px; height: 18px; color: var(--orange); vertical-align: -3px; margin-right: 4px; }
+.norm-pending { display: block; text-align: center; margin-top: 12px; }

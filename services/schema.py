@@ -178,6 +178,67 @@ BASE_TABLES = [
         created_at TIMESTAMPTZ DEFAULT now()
     );
     """,
+    # ---------- цели и дневник тренировок пользователя ----------
+    """
+    CREATE TABLE IF NOT EXISTS user_goals (
+        id BIGSERIAL PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        nickname VARCHAR(100) NOT NULL,
+        metric VARCHAR(40) NOT NULL,
+        target NUMERIC(10, 3) NOT NULL,
+        start_value NUMERIC(10, 3),
+        direction VARCHAR(4) NOT NULL DEFAULT 'up',
+        deadline DATE,
+        achieved_at TIMESTAMPTZ,
+        archived BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS training_log (
+        id BIGSERIAL PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day DATE NOT NULL,
+        activity VARCHAR(20) NOT NULL,
+        minutes INTEGER NOT NULL,
+        note VARCHAR(300),
+        created_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+    # ---------- нормы уровня: игроки из матчей пользователей (FACEIT Data API) ----------
+    """
+    CREATE TABLE IF NOT EXISTS level_sampled_matches (
+        faceit_match_id VARCHAR(150) PRIMARY KEY,
+        players INTEGER NOT NULL DEFAULT 0,
+        sampled_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS level_samples (
+        faceit_match_id VARCHAR(150) NOT NULL,
+        faceit_player_id VARCHAR(100) NOT NULL,
+        skill_level INTEGER NOT NULL,
+        finished_at TIMESTAMPTZ,
+        rounds_played INTEGER,
+        win BOOLEAN,
+        adr NUMERIC(6, 2),
+        damage INTEGER,
+        """ + ",\n        ".join(
+            f"{c} {'NUMERIC(10, 2)' if c == 'utility_damage' else 'INTEGER'}"
+            for c in (
+                "kills", "deaths", "assists", "hs_kills", "mvps",
+                "double_kills", "triple_kills", "quadro_kills", "penta_kills",
+                "first_kills", "entry_count", "entry_wins",
+                "one_v_one_count", "one_v_one_wins", "one_v_two_count", "one_v_two_wins",
+                "clutch_kills", "utility_count", "utility_damage", "utility_successes",
+                "utility_enemies", "flash_count", "flash_successes", "enemies_flashed",
+                "sniper_kills", "pistol_kills", "knife_kills", "zeus_kills",
+            )
+        ) + """,
+        created_at TIMESTAMPTZ DEFAULT now(),
+        PRIMARY KEY (faceit_match_id, faceit_player_id)
+    );
+    """,
 ]
 
 
@@ -193,13 +254,17 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);",
     "CREATE INDEX IF NOT EXISTS idx_ai_reports_user ON ai_reports(user_id, created_at DESC);",
     "CREATE INDEX IF NOT EXISTS idx_ai_requests_user ON ai_requests(user_id, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_goals_user ON user_goals(user_id, created_at);",
+    "CREATE INDEX IF NOT EXISTS idx_training_user ON training_log(user_id, day);",
+    "CREATE INDEX IF NOT EXISTS idx_level_samples_level ON level_samples(skill_level, finished_at);",
 ]
 
 
 # Таблицы с данными пользователей. В Supabase таблицы схемы public видны через
 # REST API по публичному anon-ключу; RLS без политик закрывает этот доступ,
 # а сервер подключается владельцем таблиц и RLS не затрагивает.
-PRIVATE_TABLES = ["users", "user_sessions", "ai_reports", "saved_players", "ai_requests"]
+PRIVATE_TABLES = ["users", "user_sessions", "ai_reports", "saved_players", "ai_requests",
+                  "user_goals", "training_log", "level_samples", "level_sampled_matches"]
 
 
 def apply_schema(connection):

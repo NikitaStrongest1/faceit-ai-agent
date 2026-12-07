@@ -9,7 +9,7 @@ import os
 import re
 import threading
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
-from services import accounts, security
+from services import accounts, level_norms, personal, progress, security
 from services import stats_service as stats
 from services.ai_analysis import AIUnavailableError, get_ai_advice
 from services.ai_guard import GuardRejection, check_question
@@ -464,14 +464,16 @@ def _clean_ui_filter(value):
     return {k: str(value[k])[:20] for k in UI_FILTER_KEYS if value.get(k) not in (None, "")}
 
 
-def _ai_context(nickname, map_name=None):
-    """Доп. данные для ИИ: профиль, форма последних 10 матчей и сами матчи."""
+def _ai_context(nickname, map_name=None, user=None):
+    """Доп. данные для ИИ: профиль, форма последних 10 матчей и сами матчи,
+    а для своего ника ещё цели, дневник тренировок и нормы уровня."""
 
     last10 = stats.StatsFilter(nickname, None, None, 10, map_name)
     return {
         "profile": stats.get_player_profile(nickname),
         "form": stats.get_stats(last10),
         "recent": stats.get_matches(last10),
+        "personal": _personal_context(user, nickname) if user else None,
     }
 
 
@@ -510,7 +512,7 @@ def ai_advice(nickname: str, request: Request, body: AdviceRequest | None = None
     insights = build_insights(player_stats_data, _benchmarks_for(nickname), maps)
     try:
         advice = get_ai_advice(player_stats_data, insights, maps, question, body.use_cache,
-                               body.language, context=_ai_context(nickname, body.map),
+                               body.language, context=_ai_context(nickname, body.map, user),
                                user_id=user["id"])
     except GuardRejection:
         accounts.log_ai_request(user["id"], "refused")
@@ -780,6 +782,234 @@ def delete_my_report(report_id: str, request: Request):
     return _json({"ok": True})
 
 
+# ---------- цели, дневник тренировок, нормы уровня ----------
+
+NORMS_REFRESH_PER_USER_DAY = int(os.getenv("NORMS_REFRESH_PER_USER_DAY") or "6")
+NORMS_REFRESH_PER_HOUR = int(os.getenv("NORMS_REFRESH_PER_HOUR") or "60")
+MAX_ENTRIES_PER_DAY = 20
+
+
+def _own_nickname(user):
+    """Свой ник FACEIT из профиля; без него цели и нормы не считаются."""
+
+    nick = (user.get("faceit_nickname") or "").strip()
+    if not nick:
+        raise HTTPException(409, "Укажите свой ник FACEIT в личном кабинете")
+    return nick
+
+
+def _rows_or_empty(nickname):
+    try:
+        return stats.get_match_rows(nickname)
+    except stats.PlayerNotInDatabaseError:
+        return []
+
+
+def _goals_with_progress(user, include_archived=False, rows_by_nick=None):
+    """Цели с прогрессом. rows_by_nick: уже загруженные матчи {ник в нижнем регистре: строки}."""
+
+    rows_by_nick, weeks_by_nick, result = dict(rows_by_nick or {}), {}, []
+    for goal in personal.list_goals(user["id"], include_archived):
+        key = goal["nickname"].lower()
+        if key not in rows_by_nick:
+            rows_by_nick[key] = _rows_or_empty(goal["nickname"])
+        if key not in weeks_by_nick:
+            weeks_by_nick[key] = progress.weekly(rows_by_nick[key])
+        item = progress.goal_progress(goal, rows_by_nick[key], weeks_by_nick[key])
+        if item["reached"] and not goal.get("achieved_at") and not goal.get("archived"):
+            personal.update_goal(user["id"], goal["id"], achieved_at=datetime.now().astimezone())
+            item["achieved_at"] = datetime.now().astimezone()
+        result.append(item)
+    return result
+
+
+class GoalIn(BaseModel):
+    metric: str = Field(..., max_length=40)
+    target: float
+    deadline: date | None = None
+
+
+class GoalPatch(BaseModel):
+    target: float | None = None
+    deadline: date | None = None
+    archived: bool | None = None
+
+
+def _metric_list():
+    return [{"metric": m, "window": w, "min": progress.GOAL_LIMITS[m][0], "max": progress.GOAL_LIMITS[m][1]}
+            for m, w in progress.GOAL_METRICS.items()]
+
+
+@app.get("/api/me/goals")
+def my_goals(request: Request, archived: bool = Query(False, description="Показать и архивные")):
+    """Цели пользователя: текущее значение, прогресс от старта до цели, значения по неделям."""
+
+    user = require_user(request)
+    nick = user.get("faceit_nickname")
+    rows = _rows_or_empty(nick) if nick else []
+    current = {m: progress.current_value(m, rows) for m in progress.GOAL_METRICS} if rows else {}
+    cache = {nick.lower(): rows} if nick else {}
+    return _json({"nickname": nick, "goals": _goals_with_progress(user, archived, cache),
+                  "metrics": _metric_list(), "current": current, "max_goals": progress.MAX_GOALS})
+
+
+@app.post("/api/me/goals")
+def create_my_goal(body: GoalIn, request: Request):
+    user = require_user(request)
+    limiter.hit(f"goals:{user['id']}", 20, 60, "Слишком часто. Подождите минуту")
+    nick = _own_nickname(user)
+    error = progress.validate_goal(body.metric, body.target)
+    if error:
+        raise security.ValidationError(error)
+    if body.deadline and body.deadline < date.today():
+        raise security.ValidationError("Срок цели уже прошёл")
+    if personal.count_goals(user["id"]) >= progress.MAX_GOALS:
+        return _error(409, "too_many", f"Можно держать до {progress.MAX_GOALS} целей одновременно")
+    ensure_player(nick, request)
+    rows = stats.get_match_rows(nick)
+    start = progress.current_value(body.metric, rows)
+    goal = personal.create_goal(user["id"], nick, body.metric, body.target, start, "up", body.deadline)
+    return _json(progress.goal_progress(goal, rows), 201)
+
+
+def _goal_id(goal_id):
+    if not 0 < goal_id < 2 ** 62:
+        raise HTTPException(404, "Цель не найдена")
+    return goal_id
+
+
+@app.patch("/api/me/goals/{goal_id}")
+def update_my_goal(goal_id: int, body: GoalPatch, request: Request):
+    user = require_user(request)
+    goal = personal.get_goal(user["id"], _goal_id(goal_id))
+    if not goal:
+        return _error(404, "goal_not_found", "Цель не найдена")
+    changes = body.model_dump(exclude_unset=True)
+    if changes.get("target") is not None:
+        error = progress.validate_goal(goal["metric"], changes["target"])
+        if error:
+            raise security.ValidationError(error)
+        changes["achieved_at"] = None  # новая планка — достижение считается заново
+    elif "target" in changes:
+        del changes["target"]
+    if changes.get("archived") is None:
+        changes.pop("archived", None)
+    goal = personal.update_goal(user["id"], goal_id, **changes)
+    return _json(progress.goal_progress(goal, _rows_or_empty(goal["nickname"])))
+
+
+@app.delete("/api/me/goals/{goal_id}")
+def delete_my_goal(goal_id: int, request: Request):
+    user = require_user(request)
+    if not personal.delete_goal(user["id"], _goal_id(goal_id)):
+        return _error(404, "goal_not_found", "Цель не найдена")
+    return _json({"ok": True})
+
+
+class TrainingIn(BaseModel):
+    day: date
+    activity: str = Field(..., max_length=20)
+    minutes: int = Field(..., ge=5, le=600)
+    note: str | None = Field(None, max_length=300)
+
+
+def _activities():
+    return [{"id": k, "ru": v["ru"], "en": v["en"], "metrics": list(v["metrics"])}
+            for k, v in progress.ACTIVITIES.items()]
+
+
+@app.get("/api/me/training")
+def my_training(request: Request):
+    """Дневник тренировок и сравнение матчей до и после начала тренировок."""
+
+    user = require_user(request)
+    entries = personal.list_entries(user["id"])
+    nick = user.get("faceit_nickname")
+    effect = progress.journal_effect(entries, _rows_or_empty(nick)) if nick and entries else None
+    return _json({"nickname": nick, "entries": entries, "effect": effect,
+                  "weekly_minutes": progress.weekly_minutes(entries),
+                  "activities": _activities()})
+
+
+@app.post("/api/me/training")
+def add_my_training(body: TrainingIn, request: Request):
+    user = require_user(request)
+    limiter.hit(f"training:{user['id']}", 30, 60, "Слишком часто. Подождите минуту")
+    if body.activity not in progress.ACTIVITIES:
+        raise security.ValidationError("Неизвестный вид тренировки")
+    today = date.today()
+    if body.day > today + timedelta(days=1) or body.day < today - timedelta(days=365):
+        raise security.ValidationError("Дата тренировки: за последний год и не в будущем")
+    if personal.count_entries_on(user["id"], body.day) >= MAX_ENTRIES_PER_DAY:
+        return _error(409, "too_many", f"Не больше {MAX_ENTRIES_PER_DAY} записей за день")
+    note = (body.note or "").strip() or None
+    return _json(personal.add_entry(user["id"], body.day, body.activity, body.minutes, note), 201)
+
+
+@app.delete("/api/me/training/{entry_id}")
+def delete_my_training(entry_id: int, request: Request):
+    user = require_user(request)
+    if not 0 < entry_id < 2 ** 62 or not personal.delete_entry(user["id"], entry_id):
+        return _error(404, "entry_not_found", "Запись не найдена")
+    return _json({"ok": True})
+
+
+def _my_norms(user, request):
+    nick = _own_nickname(user)
+    profile = ensure_player(nick, request)
+    result = level_norms.build_norms(profile, stats.get_match_rows(nick))
+    result["nickname"] = profile["nickname"]
+    result["elo"] = profile.get("current_elo")
+    result["pending_matches"] = len(level_norms.pending_matches(nick))
+    return result
+
+
+@app.get("/api/me/level-norms")
+def my_level_norms(request: Request):
+    """Мои показатели против игроков моего уровня FACEIT (данные FACEIT Data API и базы)."""
+
+    return _json(_my_norms(require_user(request), request))
+
+
+@app.post("/api/me/level-norms/refresh")
+def refresh_my_level_norms(request: Request):
+    """Догрузить игроков из моих недавних матчей (до 15 матчей, 2 запроса FACEIT на матч)."""
+
+    user = require_user(request)
+    nick = _own_nickname(user)
+    profile = ensure_player(nick, request)
+    limiter.hit(f"norms:user:{user['id']}", NORMS_REFRESH_PER_USER_DAY, 86400,
+                "Нормы можно обновлять несколько раз в день. Попробуйте завтра")
+    limiter.hit("norms:all", NORMS_REFRESH_PER_HOUR, 3600,
+                "Сайт сейчас обновляет много норм. Попробуйте позже")
+    lock = _player_lock("norms:" + nick)
+    if not lock.acquire(blocking=False):
+        return _error(409, "refresh_in_progress", "Нормы уже обновляются, подождите немного")
+    try:
+        refreshed = level_norms.refresh_samples(nick, profile.get("faceit_player_id"))
+    finally:
+        lock.release()
+    return _json({**_my_norms(user, request), "refreshed": refreshed})
+
+
+def _personal_context(user, nickname):
+    """Цели, дневник и нормы уровня для ИИ — только когда разбирается свой ник."""
+
+    own = (user.get("faceit_nickname") or "").strip().lower()
+    if not own or own != nickname.strip().lower():
+        return None
+    try:
+        entries = personal.list_entries(user["id"], 60)
+        rows = _rows_or_empty(nickname)
+        goals = _goals_with_progress(user, rows_by_nick={nickname.lower(): rows})
+        effect = progress.journal_effect(entries, rows) if entries else None
+        norms = level_norms.build_norms(stats.get_player_profile(nickname), rows)
+        return progress.describe_for_ai(goals, effect, entries, norms) or None
+    except Exception as error:  # личный блок не должен ломать разбор
+        log.warning("Личный контекст для ИИ не собран: %s", error)
+        return None
+
+
 @app.get("/api/matches/{match_id}")
 def match_details(match_id: str, nickname: str | None = Query(None, description="Чей это матч")):
     """Оба состава матча с показателями каждого игрока (FACEIT Data API)."""
@@ -936,6 +1166,11 @@ def page_nades():
 @app.get("/ai", include_in_schema=False)
 def page_ai():
     return _page("ai")
+
+
+@app.get("/progress", include_in_schema=False)
+def page_progress():
+    return _page("progress")
 
 
 @app.get("/login", include_in_schema=False)
