@@ -1,16 +1,18 @@
-# Основные зависимости FACEIT AI Agent
-openai>=1.66
-psycopg[binary,pool]>=3.1
-python-dotenv>=1.0
-requests>=2.31
+# Основные зависимости FACEIT AI Agent (версии закреплены: сборка на хостинге
+# ставит ровно то, что проверено тестами)
+openai==3.65.0
+psycopg[binary,pool]==3.3.9
+psycopg-pool==3.3.3
+python-dotenv==1.2.4
+requests==2.34.2
 
 # Веб-API
-fastapi>=0.115
-uvicorn[standard]>=0.30
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
 
 # Тесты
-pytest>=8
-httpx>=0.27
+pytest==9.2.0
+httpx==0.29.0
 
 # Модули для демок (services/demo_*.py, faceit_demo_download.py,
 # position_analysis.py) в основной сценарий не входят.

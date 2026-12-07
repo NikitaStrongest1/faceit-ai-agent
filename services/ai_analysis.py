@@ -26,6 +26,9 @@ DEFAULT_REASONING_EFFORT = "low"
 CACHE_HOURS = 24
 PROMPT_VERSION = 6
 MAX_TOOL_ROUNDS = 4
+# Сколько ждать ответа OpenAI и сколько токенов он может потратить (вместе с рассуждением)
+OPENAI_TIMEOUT_SECONDS = float(os.getenv("OPENAI_TIMEOUT") or "60")
+MAX_OUTPUT_TOKENS = int(os.getenv("OPENAI_MAX_OUTPUT_TOKENS") or "4000")
 
 
 class AIUnavailableError(Exception):
@@ -292,25 +295,33 @@ def _call_openai(model, prompt, instructions=SYSTEM_PROMPT, tools=False, schema=
     instructions += f"\nСегодня {date.today().isoformat()}."
     items = [{"role": "user", "content": prompt}]
     try:
-        client = OpenAI(api_key=api_key)
-        for _ in range(MAX_TOOL_ROUNDS + 1):
+        client = OpenAI(api_key=api_key, timeout=OPENAI_TIMEOUT_SECONDS, max_retries=1)
+        for round_no in range(MAX_TOOL_ROUNDS + 1):
+            if tools and round_no == MAX_TOOL_ROUNDS:
+                # последний раунд: функции больше не вызывать, только ответ
+                extra["tool_choice"] = "none"
             response = client.responses.create(
-                model=model, instructions=instructions, input=items, **extra,
+                model=model, instructions=instructions, input=items,
+                max_output_tokens=MAX_OUTPUT_TOKENS, **extra,
             )
             calls = [o for o in response.output if getattr(o, "type", None) == "function_call"]
-            if not calls:
+            if not calls or round_no == MAX_TOOL_ROUNDS:
                 break
             from services.ai_tools import run_tool
             items += response.output
             for call in calls:
                 items.append({"type": "function_call_output", "call_id": call.call_id,
                               "output": run_tool(call.name, call.arguments)})
-            if len(items) > 2 + MAX_TOOL_ROUNDS * 10:
-                extra.pop("tools", None)
     except OpenAIError as error:
         raise AIUnavailableError(f"OpenAI: {error}") from error
 
-    return response.output_text
+    if getattr(response, "status", None) == "incomplete":
+        raise AIUnavailableError("Ответ ИИ получился слишком длинным и обрезан. Попробуйте "
+                                 "задать вопрос короче или уже")
+    text = response.output_text
+    if not text:
+        raise AIUnavailableError("ИИ не вернул ответ. Попробуйте ещё раз")
+    return text
 
 
 def get_ai_advice(stats, insights, map_stats, question=None, use_cache=True, language="ru",

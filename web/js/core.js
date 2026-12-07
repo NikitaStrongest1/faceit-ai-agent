@@ -1166,7 +1166,8 @@
       try {
         const r = await api(`/api/players/${encodeURIComponent(nickname)}/sync?force=true`, { method: "POST" });
         const n = r && (r.imported ?? r.new_matches ?? r.matches_imported);
-        toast(isNum(n) ? `Готово, новых матчей: ${n}` : "Данные обновлены");
+        if (r && r.skipped_recent_sync) toast("Данные уже свежие, обновить можно раз в 2 минуты");
+        else toast(isNum(n) ? `Готово, новых матчей: ${n}` : "Данные обновлены");
         after && after();
       } catch (e) {
         toast(friendlyError(e), true);

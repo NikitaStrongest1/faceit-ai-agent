@@ -1,3 +1,4 @@
+import logging
 import os
 from pathlib import Path
 import psycopg
@@ -19,6 +20,7 @@ def _conninfo():
 
 
 _pool = None
+_pool_warned = False
 
 
 def _get_pool():
@@ -51,7 +53,12 @@ def get_connection():
         try:
             return _get_pool().connection()
         except ImportError:
-            pass
+            global _pool_warned
+            if not _pool_warned:
+                _pool_warned = True
+                logging.getLogger("faceit").warning(
+                    "psycopg-pool не установлен: каждое обращение к базе открывает новое "
+                    "соединение. Выполните: pip install -r requirements.txt")
     return psycopg.connect(_conninfo())
 
 

@@ -7,6 +7,7 @@
 import logging
 import os
 import re
+import threading
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from decimal import Decimal
@@ -36,16 +37,28 @@ from services.training import load_catalog
 
 # Сколько матчей грузить при первом обращении к новому игроку.
 # Полная история: POST /api/players/{nickname}/sync?full=true
-AUTO_SYNC_MATCHES = int(os.getenv("AUTO_SYNC_MATCHES", "100"))
+AUTO_SYNC_MATCHES = int(os.getenv("AUTO_SYNC_MATCHES") or "100")
 
 # Пользователи и лимиты
 SESSION_COOKIE = "fa_session"
-SESSION_DAYS = int(os.getenv("SESSION_DAYS", "30"))
-AI_PER_MINUTE = int(os.getenv("AI_RATE_PER_MINUTE", "4"))
-AI_PER_DAY = int(os.getenv("AI_DAILY_LIMIT", "40"))
+SESSION_DAYS = int(os.getenv("SESSION_DAYS") or "30")
+AI_PER_MINUTE = int(os.getenv("AI_RATE_PER_MINUTE") or "4")
+AI_PER_DAY = int(os.getenv("AI_DAILY_LIMIT") or "40")
 MAX_REPORTS = 100
 MAX_SAVED_PLAYERS = 50
 MAX_BODY_BYTES = 2 * 1024 * 1024
+
+# Хостинг (Render и т.п.) ставит перед сайтом прокси, и адрес соединения это адрес прокси.
+# TRUSTED_PROXY_HOPS=1: брать IP клиента из X-Forwarded-For, последний адрес добавил наш прокси.
+# 0 (по умолчанию, локально): заголовок не читаем, его может подделать кто угодно.
+TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS") or "0")
+
+# Защита FACEIT API: загрузка нового игрока стоит 100+ запросов к FACEIT,
+# полная история — тысячи.
+NEW_PLAYERS_PER_USER_HOUR = int(os.getenv("NEW_PLAYERS_PER_USER_HOUR") or "15")
+NEW_PLAYERS_PER_HOUR = int(os.getenv("NEW_PLAYERS_PER_HOUR") or "120")
+FULL_SYNC_PER_USER_DAY = 2
+SYNC_MIN_INTERVAL_MINUTES = 2
 NICK_RE = re.compile(r"^[A-Za-z0-9_.-]{2,40}$")
 REPORT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
@@ -184,6 +197,13 @@ def _unexpected(request: Request, exc: Exception):
 # ---------- пользователь из cookie ----------
 
 def _client_ip(request: Request):
+    """IP клиента. За прокси хостинга (TRUSTED_PROXY_HOPS > 0) берётся из X-Forwarded-For:
+    адреса справа добавили наши прокси, левее может быть подделка клиента."""
+
+    if TRUSTED_PROXY_HOPS > 0:
+        chain = [ip.strip() for ip in request.headers.get("x-forwarded-for", "").split(",") if ip.strip()]
+        if len(chain) >= TRUSTED_PROXY_HOPS:
+            return chain[-TRUSTED_PROXY_HOPS]
     return request.client.host if request.client else "unknown"
 
 
@@ -263,12 +283,37 @@ class FilterParams:
         )
 
 
-def ensure_player(nickname: str):
-    """Если игрока ещё нет в базе — загружаем его последние матчи."""
+_player_locks: dict[str, threading.Lock] = {}
+_player_locks_guard = threading.Lock()
+
+
+def _player_lock(nickname):
+    """Одна загрузка игрока за раз: параллельные запросы ждут первую, а не качают то же самое."""
+
+    with _player_locks_guard:
+        if len(_player_locks) > 5000:
+            for key in [k for k, v in _player_locks.items() if not v.locked()]:
+                del _player_locks[key]
+        return _player_locks.setdefault(nickname.strip().lower(), threading.Lock())
+
+
+def ensure_player(nickname: str, request: Request):
+    """Если игрока ещё нет в базе — загружаем его последние матчи (с лимитами на FACEIT)."""
 
     try:
         return stats.get_player_profile(nickname)
     except stats.PlayerNotInDatabaseError:
+        pass
+    with _player_lock(nickname):
+        try:  # пока ждали, игрока мог загрузить соседний запрос
+            return stats.get_player_profile(nickname)
+        except stats.PlayerNotInDatabaseError:
+            pass
+        user = require_user(request)
+        limiter.hit(f"newplayer:user:{user['id']}", NEW_PLAYERS_PER_USER_HOUR, 3600,
+                    "Слишком много новых игроков за час. Подождите немного")
+        limiter.hit("newplayer:all", NEW_PLAYERS_PER_HOUR, 3600,
+                    "Сайт сейчас загружает слишком много новых игроков. Попробуйте позже")
         sync_player(nickname, max_matches=AUTO_SYNC_MATCHES, force=True)
         return stats.get_player_profile(nickname)
 
@@ -293,64 +338,78 @@ def players_list(limit: int = Query(50, ge=1, le=500)):
 
 
 @app.get("/api/players/{nickname}")
-def player_profile(nickname: str):
+def player_profile(nickname: str, request: Request):
     """Профиль игрока из базы. Новый игрок загружается автоматически."""
 
-    return _json(ensure_player(nickname))
+    return _json(ensure_player(nickname, request))
 
 
 @app.post("/api/players/{nickname}/sync")
 def player_sync(
     nickname: str,
     request: Request,
-    full: bool = Query(False, description="Загрузить всю историю, а не последние матчи"),
-    force: bool = Query(False, description="Игнорировать паузу между синхронизациями"),
+    full: bool = Query(False, description="Загрузить всю историю (только свой ник из профиля)"),
+    force: bool = Query(False, description="Обновить раньше обычной паузы (но не чаще раза в 2 минуты)"),
 ):
     """Загрузить новые матчи игрока с FACEIT."""
 
+    user = require_user(request)
     limiter.hit(f"sync:{_client_ip(request)}", 6, 60, "Слишком частое обновление. Подождите минуту")
-    result = sync_player(
-        nickname,
-        max_matches=None if full else AUTO_SYNC_MATCHES,
-        force=force,
-    )
+    limiter.hit(f"sync:user:{user['id']}", 6, 60, "Слишком частое обновление. Подождите минуту")
+    if full:
+        own = (user.get("faceit_nickname") or "").lower()
+        if nickname.strip().lower() != own:
+            return _error(403, "full_sync_forbidden",
+                          "Всю историю можно загрузить только для своего ника FACEIT из профиля")
+        limiter.hit(f"fullsync:{user['id']}", FULL_SYNC_PER_USER_DAY, 86400,
+                    "Полную историю можно загружать не чаще двух раз в сутки")
+    lock = _player_lock(nickname)
+    if not lock.acquire(blocking=False):
+        return _error(409, "sync_in_progress", "Этот игрок уже загружается, подождите немного")
+    try:
+        kwargs = {"min_interval_minutes": SYNC_MIN_INTERVAL_MINUTES} if force else {}
+        result = sync_player(nickname, max_matches=None if full else AUTO_SYNC_MATCHES, **kwargs)
+    finally:
+        lock.release()
     return _json(result)
 
 
 @app.get("/api/players/{nickname}/stats")
-def player_stats(nickname: str, f: FilterParams = Depends()):
-    ensure_player(nickname)
+def player_stats(nickname: str, request: Request, f: FilterParams = Depends()):
+    ensure_player(nickname, request)
     return _json(stats.get_stats(f.for_player(nickname)))
 
 
 @app.get("/api/players/{nickname}/maps")
-def player_maps(nickname: str, f: FilterParams = Depends()):
-    ensure_player(nickname)
+def player_maps(nickname: str, request: Request, f: FilterParams = Depends()):
+    ensure_player(nickname, request)
     return _json(stats.get_map_stats(f.for_player(nickname)))
 
 
 @app.get("/api/players/{nickname}/matches")
-def player_matches(nickname: str, f: FilterParams = Depends()):
-    ensure_player(nickname)
+def player_matches(nickname: str, request: Request, f: FilterParams = Depends()):
+    ensure_player(nickname, request)
     return _json(stats.get_matches(f.for_player(nickname)))
 
 
 @app.get("/api/compare")
 def compare(
+    request: Request,
     a: str = Query(..., description="Ник первого игрока"),
     b: str = Query(..., description="Ник второго игрока"),
     f: FilterParams = Depends(),
 ):
     """Два игрока с одними фильтрами: обе статистики, разница, общие карты, форма."""
 
-    ensure_player(a)
-    ensure_player(b)
+    ensure_player(a, request)
+    ensure_player(b, request)
     return _json(stats.compare_players(f.for_player(a), b))
 
 
 @app.get("/api/players/{nickname}/compare-periods")
 def compare_periods(
     nickname: str,
+    request: Request,
     a_from: date | None = None,
     a_to: date | None = None,
     b_from: date | None = None,
@@ -359,17 +418,17 @@ def compare_periods(
 ):
     """Один игрок, два периода: A (обычно новый) против B (старый)."""
 
-    ensure_player(nickname)
+    ensure_player(nickname, request)
     fa = stats.StatsFilter(nickname, a_from, a_to, None, map_name)
     fb = stats.StatsFilter(nickname, b_from, b_to, None, map_name)
     return _json(stats.compare_periods(fa, fb))
 
 
 @app.get("/api/players/{nickname}/insights")
-def player_insights(nickname: str, f: FilterParams = Depends()):
+def player_insights(nickname: str, request: Request, f: FilterParams = Depends()):
     """Сильные стороны, зоны роста, роль и советы по картам (правила, без ИИ)."""
 
-    ensure_player(nickname)
+    ensure_player(nickname, request)
     flt = f.for_player(nickname)
     player_stats_data = stats.get_stats(flt)
     maps = stats.get_map_stats(flt)
@@ -444,7 +503,7 @@ def ai_advice(nickname: str, request: Request, body: AdviceRequest | None = None
         accounts.log_ai_request(user["id"], "blocked")
         raise
 
-    ensure_player(nickname)
+    ensure_player(nickname, request)
     flt = stats.StatsFilter(nickname, body.date_from, body.date_to, body.last_n, body.map)
     player_stats_data = stats.get_stats(flt)
     maps = stats.get_map_stats(flt)
