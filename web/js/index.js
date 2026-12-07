@@ -23,6 +23,11 @@
       </form>
     </section>
 
+    <section class="section" id="my-players" hidden>
+      <div class="card-head"><h2>Мои игроки</h2><a class="muted" style="font-size:13px" href="/account">Личный кабинет →</a></div>
+      <div class="grid grid-3"></div>
+    </section>
+
     <section class="section">
       <h2>Игроки в базе</h2>
       <div id="players" class="grid grid-3">
@@ -83,19 +88,33 @@
     App.goPlayer(e.target.q.value);
   });
 
+  const playerRow = (p, sub) => `
+      <a class="player-row" href="/player/${encodeURIComponent(p.nickname)}">
+        <div class="avatar" style="width:44px;height:44px;font-size:16px;border-radius:12px">${initials(p.nickname)}</div>
+        <div class="nick">${esc(p.nickname)}<div class="muted" style="font-size:12px;font-weight:500">${sub}</div></div>
+        ${p.current_elo ? `<span class="elo">${fmt(p.current_elo, 0)}</span>` : ""}
+        ${levelBadge(p.skill_level)}
+      </a>`;
+
+  // сохранённые игроки вошедшего пользователя
+  App.authReady.then(async (user) => {
+    if (!user) return;
+    const mine = await App.savedPlayers.list().catch(() => []);
+    if (!mine.length) return;
+    const sec = document.getElementById("my-players");
+    sec.querySelector(".grid").innerHTML = mine.slice(0, 9)
+      .map((p) => playerRow(p, p.current_elo ? "сохранён" : "ещё не загружен")).join("");
+    sec.hidden = false;
+  });
+
   App.api("/api/players?limit=12").then((players) => {
     const host = document.getElementById("players");
     if (!players.length) {
       host.outerHTML = `<p class="muted">Пока пусто. Найдите первого игрока через поиск.</p>`;
       return;
     }
-    host.innerHTML = players.map((p) => `
-      <a class="player-row" href="/player/${encodeURIComponent(p.nickname)}">
-        <div class="avatar" style="width:44px;height:44px;font-size:16px;border-radius:12px">${initials(p.nickname)}</div>
-        <div class="nick">${esc(p.nickname)}<div class="muted" style="font-size:12px;font-weight:500">${fmt(p.matches_in_db, 0)} матчей · обновлён ${esc(timeAgo(p.last_synced_at))}</div></div>
-        <span class="elo">${fmt(p.current_elo, 0)}</span>
-        ${levelBadge(p.skill_level)}
-      </a>`).join("");
+    host.innerHTML = players.map((p) => playerRow(p,
+      `${fmt(p.matches_in_db, 0)} матчей · обновлён ${esc(timeAgo(p.last_synced_at))}`)).join("");
   }).catch((e) => {
     document.getElementById("players").outerHTML =
       `<div class="notice err">${I.warn}<div><b>База недоступна.</b> ${esc(App.friendlyError(e))}</div></div>`;

@@ -8,7 +8,9 @@ from services import stats_service
 from services.ai_analysis import AIUnavailableError
 from services.faceit_api import FaceitRateLimitError
 from services.faceit_import import PlayerNotFoundError
+from services.rate_limit import limiter
 from services.stats_service import compute_metrics
+from tests.fake_accounts import FakeAccounts
 from tests.test_metrics_insights import sums
 
 PROFILE = {"db_id": 1, "nickname": "tester", "skill_level": 10, "elo_history": []}
@@ -41,9 +43,19 @@ def client(monkeypatch):
         return {"player_db_id": 1, "imported": 0}
 
     monkeypatch.setattr(api, "sync_player", fake_sync)
+    store = FakeAccounts()
+    monkeypatch.setattr(api, "accounts", store)
+    limiter.reset()
     test_client = TestClient(api.app)
     test_client.calls = calls
+    test_client.store = store
     return test_client
+
+
+def signup(client, username="player1", password="s3cret-pass"):
+    r = client.post("/api/auth/register", json={"username": username, "password": password})
+    assert r.status_code == 201, r.text
+    return r.json()["user"]
 
 
 def test_stats_filters_are_passed(client):
@@ -111,11 +123,12 @@ def test_insights(client):
 
 
 def test_ai_advice(client, monkeypatch):
-    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None):
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None, **kw):
         assert insights["enough_data"] is True
         return {"model": "test", "cached": False, "created_at": None, "advice": f"ok: {question}"}
 
     monkeypatch.setattr(api, "get_ai_advice", fake_advice)
+    signup(client)
     r = client.post("/api/players/tester/ai-advice", json={"last_n": 20, "question": "какие карты?"})
     assert r.status_code == 200
     assert r.json()["advice"] == "ok: какие карты?"
@@ -126,6 +139,7 @@ def test_ai_unavailable_503(client, monkeypatch):
         raise AIUnavailableError("нет ключа")
 
     monkeypatch.setattr(api, "get_ai_advice", broken)
+    signup(client)
     r = client.post("/api/players/tester/ai-advice")
     assert r.status_code == 503
     assert r.json()["error"]["code"] == "ai_unavailable"
@@ -150,6 +164,8 @@ def test_players_list(client, monkeypatch):
     ("/compare?a=one&b=two", "compare.js"),
     ("/ai?id=abc", "ai.js"),
     ("/nades", "nades.js"),
+    ("/login", "login.js"),
+    ("/account", "account.js"),
 ])
 def test_site_pages(client, path, script):
     r = client.get(path)
@@ -167,11 +183,12 @@ def test_static_assets(client):
 def test_ai_advice_language(client, monkeypatch):
     seen = {}
 
-    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None):
+    def fake_advice(stats, insights, maps, question, use_cache, language="ru", context=None, **kw):
         seen["language"] = language
         return {"model": "test", "cached": False, "created_at": None, "advice": "ok"}
 
     monkeypatch.setattr(api, "get_ai_advice", fake_advice)
+    signup(client)
     r = client.post("/api/players/tester/ai-advice", json={"language": "en"})
     assert r.status_code == 200
     assert seen["language"] == "en"

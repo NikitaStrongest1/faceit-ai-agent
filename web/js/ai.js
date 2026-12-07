@@ -211,6 +211,7 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" data-again>${I.refresh} Спросить снова</button>
           <a class="btn" href="/ai">Все разборы</a>
+          <button class="btn btn-ghost" data-delete title="Удалить разбор">${I.trash}</button>
         </div>
       </div>
 
@@ -229,8 +230,16 @@
       if (box.checked) done.add(i); else done.delete(i);
       r.done = [...done];
       box.closest(".plan-item").classList.toggle("done", box.checked);
-      App.reports.save(r);
+      App.reports.setDone(r.id, r.done).catch((err) => App.toast(App.friendlyError(err), true));
     }));
+
+    root.querySelector("[data-delete]").addEventListener("click", async () => {
+      if (!confirm("Удалить этот разбор?")) return;
+      try {
+        await App.reports.remove(r.id);
+        location.href = "/ai";
+      } catch (err) { App.toast(App.friendlyError(err), true); }
+    });
 
     root.querySelector("[data-again]").addEventListener("click", async (e) => {
       const btn = e.currentTarget;
@@ -247,31 +256,72 @@
     });
   }
 
-  function renderList() {
-    const list = App.reports.all();
+  function loginGate() {
+    const legacy = App.reports.legacy().length;
+    root.innerHTML = `
+      <div class="page-title"><div><div class="eyebrow">ИИ-инсайты</div><h1>Разборы от ИИ-тренера</h1></div></div>
+      <div class="card auth-gate">
+        <div class="brand-mark big">${I.spark}</div>
+        <h2>Войдите, чтобы пользоваться ИИ-тренером</h2>
+        <p class="sub">Разборы сохраняются в личном кабинете: они доступны только вам и с любого устройства.
+          ${legacy ? `<br>В этом браузере есть старые разборы (${legacy}): после входа они перенесутся в аккаунт.` : ""}</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+          <a class="btn btn-primary" href="${App.loginUrl()}">Войти</a>
+          <a class="btn" href="${App.loginUrl()}&mode=register">Зарегистрироваться</a>
+        </div>
+      </div>`;
+  }
+
+  function reportRow(r) {
+    const score = Number(r.score);
+    return `<div class="report-row">
+      <a href="/ai?id=${encodeURIComponent(r.id)}">
+        ${r.error ? '<span class="tag orange">по правилам</span>' : `<span class="tag good">ИИ${isFinite(score) && r.score != null ? " · " + fmt(score, score % 1 ? 1 : 0) + "/10" : ""}</span>`}
+        <b>${esc(r.nickname)}</b>
+        <span class="q muted">${esc(r.question || "Полный разбор")} · ${esc(App.describeFilter(r.filter || {}))}</span>
+        <span class="muted" style="font-size:12px">${esc(fmtDate(r.created, true))}</span>
+      </a>
+      <button class="icon-btn" data-del="${esc(r.id)}" title="Удалить разбор">${I.trash}</button>
+    </div>`;
+  }
+
+  async function renderList() {
     const last = App.lastNick();
+    const usage = App.aiUsage;
     root.innerHTML = `
       <div class="page-title"><div><div class="eyebrow">ИИ-инсайты</div><h1>Разборы от ИИ-тренера</h1>
-        <p class="sub" style="margin:8px 0 0">Задайте вопрос ассистенту: ответ можно открыть здесь с инсайтами и рекомендациями.</p></div></div>
+        <p class="sub" style="margin:8px 0 0">Задайте вопрос про свою игру в CS2: ответ сохранится в личном кабинете с инсайтами и рекомендациями.</p></div>
+        ${usage ? `<span class="chip">Осталось сегодня: <b>${usage.left_today}</b> из ${usage.daily_limit}</span>` : ""}</div>
       <form class="filters" id="ask" autocomplete="off">
-        <div class="field" style="min-width:160px"><label>Игрок</label><input class="input" name="nick" value="${esc(last)}" placeholder="Ник" required></div>
+        <div class="field" style="min-width:160px"><label>Игрок</label><input class="input" name="nick" value="${esc(App.me.faceit_nickname || last)}" placeholder="Ник" required maxlength="40"></div>
         <div class="field" style="flex:2;min-width:220px"><label>Вопрос (необязательно)</label><input class="input" name="q" maxlength="500" placeholder="Например: почему я проигрываю на Ancient?"></div>
         <div class="field"><label>Матчей</label>
           <select class="select" name="last_n"><option value="20">20</option><option value="50" selected>50</option><option value="100">100</option><option value="">Все</option></select></div>
         <button class="btn btn-primary" style="align-self:flex-end">${I.spark} Получить разбор</button>
       </form>
+      <div class="notice" id="refusal" hidden style="margin-top:12px"></div>
       <section class="section">
-        <h2 style="margin-bottom:12px">Сохранённые разборы</h2>
-        <div class="report-list">
-          ${list.length ? list.map((r) => `
-            <a href="/ai?id=${encodeURIComponent(r.id)}">
-              ${r.error ? '<span class="tag orange">по правилам</span>' : '<span class="tag good">ИИ</span>'}
-              <b>${esc(r.nickname)}</b>
-              <span class="q muted">${esc(r.question || "Полный разбор")} · ${esc(App.describeFilter(r.filter || {}))}</span>
-              <span class="muted" style="font-size:12px">${esc(fmtDate(r.created, true))}</span>
-            </a>`).join("") : `<div class="state" style="padding:40px"><h3>Пока пусто</h3><p>Разборы хранятся в этом браузере.</p></div>`}
-        </div>
+        <h2 style="margin-bottom:12px">Мои разборы</h2>
+        <div class="report-list" id="reports">${'<div class="skeleton" style="height:56px"></div>'.repeat(3)}</div>
       </section>`;
+
+    const host = root.querySelector("#reports");
+    async function loadList() {
+      try {
+        const list = await App.reports.list();
+        host.innerHTML = list.length ? list.map(reportRow).join("")
+          : `<div class="state" style="padding:40px"><h3>Пока пусто</h3><p>Задайте первый вопрос: разборы хранятся в вашем аккаунте.</p></div>`;
+      } catch (err) {
+        host.innerHTML = `<div class="state" style="padding:40px"><h3>Не удалось загрузить</h3><p>${esc(App.friendlyError(err))}</p></div>`;
+      }
+    }
+    host.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-del]");
+      if (!btn || !confirm("Удалить этот разбор?")) return;
+      try { await App.reports.remove(btn.dataset.del); btn.closest(".report-row").remove(); }
+      catch (err) { App.toast(App.friendlyError(err), true); }
+    });
+    await loadList();
 
     root.querySelector("#ask").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -279,25 +329,45 @@
       const btn = f.querySelector("button");
       btn.disabled = true;
       btn.innerHTML = `${I.spark} Анализирую…`;
+      const refusal = root.querySelector("#refusal");
+      refusal.hidden = true;
       try {
         App.setLastNick(f.nick.value.trim());
         const r = await App.askAI(f.nick.value.trim(), f.q.value.trim(), { last_n: f.last_n.value });
-        location.href = "/ai?id=" + r.id;
+        location.href = "/ai?id=" + encodeURIComponent(r.id);
       } catch (err) {
-        App.toast(App.friendlyError(err), true);
+        if (App.isRefusal(err)) {
+          refusal.innerHTML = `${I.spark}<div>${esc(err.message)}</div>`;
+          refusal.hidden = false;
+        } else App.toast(App.friendlyError(err), true);
         btn.disabled = false;
         btn.innerHTML = `${I.spark} Получить разбор`;
       }
     });
   }
 
-  if (id) {
-    const r = App.reports.get(id);
-    if (r) {
-      // карточки берём из актуального каталога (в сохранённом разборе может быть старая копия)
-      api("/api/training/catalog").then((c) => { App.trainingCatalog = c; })
-        .catch(() => {}).then(() => renderReport(r));
+  async function boot() {
+    root.innerHTML = `<div class="skeleton" style="height:120px;margin-top:20px"></div>`;
+    const user = await App.authReady;
+    if (!user) { loginGate(); return; }
+    if (App.reports.legacy().length) {
+      try {
+        const n = await App.reports.importLegacy();
+        if (n) App.toast(`Старые разборы из браузера перенесены в аккаунт: ${n}`);
+      } catch (e) { /* попробуем при следующем входе */ }
     }
-    else root.innerHTML = `<div class="state"><h3>Разбор не найден</h3><p>Разборы хранятся в браузере, где их создали.</p><a class="btn btn-primary" href="/ai">Все разборы</a></div>`;
-  } else renderList();
+    if (!id) { renderList(); return; }
+    try {
+      const [r] = await Promise.all([
+        App.reports.get(id),
+        // карточки берём из актуального каталога (в сохранённом разборе может быть старая копия)
+        api("/api/training/catalog").then((c) => { App.trainingCatalog = c; }).catch(() => {}),
+      ]);
+      renderReport(r);
+    } catch (err) {
+      root.innerHTML = `<div class="state"><h3>Разбор не найден</h3><p>${err.status === 404 ? "Такого разбора нет в вашем аккаунте." : esc(App.friendlyError(err))}</p><a class="btn btn-primary" href="/ai">Все разборы</a></div>`;
+    }
+  }
+
+  boot();
 })();

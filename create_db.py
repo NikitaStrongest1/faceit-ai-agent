@@ -73,7 +73,8 @@ def create_database():
     print("=" * 45)
     print("Database:", DB_NAME)
     print("Tables: players, matches, player_match_stats, position_stats,")
-    print("        elo_history, ai_advice_cache")
+    print("        elo_history, ai_advice_cache, users, user_sessions,")
+    print("        ai_reports, saved_players, ai_requests")
 
 
 if __name__ == "__main__":

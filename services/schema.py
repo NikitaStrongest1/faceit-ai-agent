@@ -132,6 +132,52 @@ BASE_TABLES = [
         created_at TIMESTAMPTZ DEFAULT now()
     );
     """,
+    # ---------- пользователи сайта ----------
+    """
+    CREATE TABLE IF NOT EXISTS users (
+        id BIGSERIAL PRIMARY KEY,
+        username VARCHAR(32) NOT NULL,
+        password_hash TEXT NOT NULL,
+        faceit_nickname VARCHAR(100),
+        created_at TIMESTAMPTZ DEFAULT now(),
+        last_login_at TIMESTAMPTZ
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_sessions (
+        token_hash CHAR(64) PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ DEFAULT now(),
+        expires_at TIMESTAMPTZ NOT NULL,
+        user_agent VARCHAR(200)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ai_reports (
+        id VARCHAR(32) PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        nickname VARCHAR(100) NOT NULL,
+        question TEXT,
+        data JSONB NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS saved_players (
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        nickname VARCHAR(100) NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now(),
+        PRIMARY KEY (user_id, nickname)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS ai_requests (
+        id BIGSERIAL PRIMARY KEY,
+        user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        status VARCHAR(20) NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+    );
+    """,
 ]
 
 
@@ -143,7 +189,17 @@ INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_positions_player ON position_stats(player_id);",
     "CREATE INDEX IF NOT EXISTS idx_positions_match ON position_stats(match_id);",
     "CREATE INDEX IF NOT EXISTS idx_elo_history_player ON elo_history(player_id, recorded_at);",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(lower(username));",
+    "CREATE INDEX IF NOT EXISTS idx_sessions_user ON user_sessions(user_id);",
+    "CREATE INDEX IF NOT EXISTS idx_ai_reports_user ON ai_reports(user_id, created_at DESC);",
+    "CREATE INDEX IF NOT EXISTS idx_ai_requests_user ON ai_requests(user_id, created_at);",
 ]
+
+
+# Таблицы с данными пользователей. В Supabase таблицы схемы public видны через
+# REST API по публичному anon-ключу; RLS без политик закрывает этот доступ,
+# а сервер подключается владельцем таблиц и RLS не затрагивает.
+PRIVATE_TABLES = ["users", "user_sessions", "ai_reports", "saved_players", "ai_requests"]
 
 
 def apply_schema(connection):
@@ -163,3 +219,8 @@ def apply_schema(connection):
 
     for statement in INDEXES:
         connection.execute(statement)
+
+    for table in PRIVATE_TABLES:
+        connection.execute(
+            sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(sql.Identifier(table))
+        )

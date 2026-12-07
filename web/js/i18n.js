@@ -327,6 +327,63 @@
     // заголовки вкладок
     "Поиск игрока · FaceitStats": "Player search · FaceitStats", "Дашборд игрока · FaceitStats": "Player dashboard · FaceitStats",
     "История матчей · FaceitStats": "Match history · FaceitStats",
+
+    // аккаунт
+    "Вход · FaceitStats": "Sign in · FaceitStats", "Личный кабинет · FaceitStats": "Account · FaceitStats",
+    "Войти": "Sign in", "Выйти": "Sign out", "Вход": "Sign in", "Регистрация": "Sign up",
+    "Зарегистрироваться": "Create account", "Создать аккаунт": "Create an account", "С возвращением": "Welcome back",
+    "Логин": "Username", "Пароль": "Password", "Пароль ещё раз": "Repeat password", "Ваш пароль": "Your password",
+    "Не короче 8 символов": "At least 8 characters", "Показать пароль": "Show password",
+    "Аккаунт нужен для ИИ-тренера: разборы и сохранённые игроки будут только вашими и доступны с любого устройства.":
+      "An account is needed for the AI coach: your reviews and saved players stay private and available on any device.",
+    "Войдите, чтобы открыть свои ИИ-разборы и сохранённых игроков.": "Sign in to open your AI reviews and saved players.",
+    "Логин: латинские буквы, цифры, точка, _ или -. Пароль храним только в виде хэша.":
+      "Username: Latin letters, digits, dot, _ or -. We store only a hash of your password.",
+    "Логин: от 3 до 32 символов, латинские буквы, цифры, точка, _ или -": "Username: 3 to 32 characters, Latin letters, digits, dot, _ or -",
+    "Пароль должен быть не короче 8 символов": "Password must be at least 8 characters",
+    "Пароли не совпадают": "Passwords do not match", "Неверный логин или пароль": "Wrong username or password",
+    "Такой логин уже занят, выберите другой": "This username is taken, choose another one",
+    "Пароль не должен совпадать с логином": "Password must differ from the username", "Пароль слишком простой": "Password is too simple",
+    "Личный кабинет": "Account", "Аккаунт с": "Member since", "ИИ-разборов сохранено": "AI reviews saved",
+    "Мои разборы": "My reviews", "Вопросов к ИИ сегодня": "AI questions today", "Сохранённых игроков": "Saved players",
+    "Сохранённые игроки": "Saved players", "Мои игроки": "My players", "Личный кабинет →": "Account →",
+    "Звёздочка ☆ на странице игрока": "Star ☆ on a player page", "Мой ник на FACEIT": "My FACEIT nickname",
+    "Ваш ник на FACEIT": "Your FACEIT nickname", "Сохранить": "Save", "Сохранён": "Saved", "Сохранено": "Saved",
+    "Мой дашборд": "My dashboard", "Ник подставляется в ИИ-тренер и открывается одной кнопкой.": "The nickname is used in the AI coach and opens in one click.",
+    "Пока никого": "Nobody yet", "Откройте игрока и нажмите «Сохранить», чтобы он появился здесь.": "Open a player and press «Save» to see them here.",
+    "ещё не загружен": "not loaded yet", "сохранён": "saved",
+    "Смена пароля": "Change password", "Текущий пароль": "Current password", "Новый пароль (от 8 символов)": "New password (8+ characters)",
+    "Сменить пароль": "Change password", "Пароль изменён": "Password changed",
+    "После смены пароля другие устройства выйдут из аккаунта.": "After a password change other devices are signed out.",
+    "Безопасность": "Security", "Активных входов": "Active sessions", "Выйти на других устройствах": "Sign out other devices",
+    "Другие устройства вышли из аккаунта": "Other devices were signed out",
+    "Удалить аккаунт": "Delete account", "Удалить навсегда": "Delete forever", "Пароль для подтверждения": "Password to confirm",
+    "Аккаунт, разборы и сохранённые игроки удалятся навсегда. Статистика игроков на сайте останется.":
+      "Your account, reviews and saved players will be deleted forever. Player stats on the site stay.",
+    "Точно удалить аккаунт? Это нельзя отменить.": "Delete the account? This cannot be undone.",
+    "Игрок сохранён в личном кабинете": "Player saved to your account", "Игрок убран из сохранённых": "Player removed from saved",
+    "Убрать из сохранённых": "Remove from saved", "Сохранить игрока в личный кабинет": "Save player to your account",
+    "Удалить разбор": "Delete review", "Удалить этот разбор?": "Delete this review?",
+    "Войдите, чтобы пользоваться ИИ-тренером": "Sign in to use the AI coach",
+    "Разборы сохраняются в личном кабинете: они доступны только вам и с любого устройства.":
+      "Reviews are saved to your account: only you can see them, on any device.",
+    "Войдите в аккаунт, чтобы пользоваться ИИ-тренером и сохранять разборы.": "Sign in to use the AI coach and save reviews.",
+    "Войдите в аккаунт, чтобы пользоваться этой функцией": "Sign in to use this feature",
+    "Чтобы задать вопрос ИИ-тренеру, войдите в аккаунт: разборы сохраняются в личном кабинете и доступны только вам.":
+      "Sign in to ask the AI coach: reviews are saved to your account and visible only to you.",
+    "Войти или зарегистрироваться": "Sign in or sign up",
+    "Отвечаю только про CS2 и FACEIT: статистика, карты, матчи, тренировки.": "I only answer about CS2 and FACEIT: stats, maps, matches, practice.",
+    "Спросите про свою игру в CS2…": "Ask about your CS2 games…",
+    "Задайте вопрос про свою игру в CS2: ответ сохранится в личном кабинете с инсайтами и рекомендациями.":
+      "Ask about your CS2 games: the answer is saved to your account with insights and tips.",
+    "Задайте первый вопрос: разборы хранятся в вашем аккаунте.": "Ask your first question: reviews are stored in your account.",
+    "Осталось сегодня": "Left today", "Такого разбора нет в вашем аккаунте.": "There is no such review in your account.",
+    "Разбор недоступен.": "Review unavailable.",
+    "Слишком много вопросов подряд. Подождите минуту": "Too many questions in a row. Wait a minute",
+    "Слишком много попыток входа. Подождите 15 минут": "Too many sign-in attempts. Wait 15 minutes",
+    "Слишком частое обновление. Подождите минуту": "Refreshing too often. Wait a minute",
+    "База данных временно недоступна. Попробуйте через минуту.": "The database is temporarily unavailable. Try again in a minute.",
+    "Что-то пошло не так на сервере. Попробуйте ещё раз.": "Something went wrong on the server. Please try again.",
   };
 
   const LANG = App.lang;

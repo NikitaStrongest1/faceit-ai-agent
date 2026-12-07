@@ -69,6 +69,9 @@
     list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
     vs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 4v16M17 4v16M3 8l4-4 4 4M13 16l4 4 4-4"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>',
+    user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   };
   App.icons = I;
 
@@ -112,6 +115,9 @@
       player_not_found: "Такого игрока нет на FACEIT. Проверьте ник: регистр не важен, но буквы и цифры должны совпадать.",
       faceit_rate_limit: "FACEIT временно ограничил запросы. Подождите минуту и обновите страницу.",
       faceit_error: "FACEIT ответил ошибкой: " + e.message,
+      auth_required: "Войдите в аккаунт, чтобы пользоваться ИИ-тренером и сохранять разборы.",
+      db_unavailable: "База данных временно недоступна. Попробуйте через минуту.",
+      internal: "Что-то пошло не так на сервере. Попробуйте ещё раз.",
     };
     return map[e.code] || e.message || "Ошибка";
   }
@@ -131,6 +137,23 @@
     setTimeout(() => t.remove(), 4200);
   }
   App.toast = toast;
+
+  // ---------- аккаунт ----------
+
+  App.me = null;
+  App.aiUsage = null;
+  /** Промис: текущий пользователь (или null). Шапка и страницы ждут его. */
+  App.authReady = api("/api/auth/me")
+    .then((r) => { App.me = r.user; App.aiUsage = r.ai || null; return r.user; })
+    .catch(() => null);
+
+  App.loginUrl = (next) => "/login?next=" + encodeURIComponent(next || location.pathname + location.search);
+
+  App.logout = async function () {
+    try { await api("/api/auth/logout", { method: "POST" }); } catch (e) { /* всё равно выходим */ }
+    sessionStorage.removeItem("fa_ai_chat");
+    location.href = "/";
+  };
 
   // ---------- текущий игрок ----------
 
@@ -180,6 +203,7 @@
         <div class="lang-switch" role="group" aria-label="Language">
           ${["ru", "en"].map((l) => `<button type="button" data-lang="${l}" class="${App.lang === l ? "on" : ""}">${l.toUpperCase()}</button>`).join("")}
         </div>
+        <div class="user-slot"></div>
       </div>`;
     header.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => {
       if (b.dataset.lang === App.lang) return;
@@ -191,6 +215,15 @@
       App.goPlayer(e.target.q.value);
     });
     document.body.prepend(header);
+    const slot = header.querySelector(".user-slot");
+    App.authReady.then((user) => {
+      slot.innerHTML = user
+        ? `<a class="user-link${active === "account" ? " active" : ""}" href="/account" title="Личный кабинет">${I.user}<span>${esc(user.username)}</span></a>`
+        : (active === "login" ? "" : `<a class="btn btn-sm btn-primary" href="${App.loginUrl()}">Войти</a>`);
+    });
+    // активный пункт меню виден и на узком экране, где меню прокручивается
+    const act = header.querySelector(".nav a.active");
+    if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest", inline: "center" });
   };
 
   // ---------- фильтры ----------
@@ -554,26 +587,32 @@
     return v >= 0 && v <= 10 ? v : null;
   };
 
-  // ---------- отчёты ИИ (хранятся в браузере) ----------
+  // ---------- отчёты ИИ (хранятся в аккаунте на сервере) ----------
 
-  const REPORTS_KEY = "fa_ai_reports";
+  const LEGACY_REPORTS_KEY = "fa_ai_reports";
 
   App.reports = {
-    all() {
-      try { return JSON.parse(localStorage.getItem(REPORTS_KEY)) || []; } catch (e) { return []; }
+    list() { return api("/api/me/reports"); },
+    get(id) { return api(`/api/me/reports/${encodeURIComponent(id)}`); },
+    setDone(id, done) { return api(`/api/me/reports/${encodeURIComponent(id)}`, { method: "PATCH", body: { done } }); },
+    remove(id) { return api(`/api/me/reports/${encodeURIComponent(id)}`, { method: "DELETE" }); },
+    /** Разборы, сохранённые раньше только в этом браузере. */
+    legacy() {
+      try { return JSON.parse(localStorage.getItem(LEGACY_REPORTS_KEY)) || []; } catch (e) { return []; }
     },
-    get(id) { return this.all().find((r) => r.id === id) || null; },
-    save(report) {
-      const list = this.all().filter((r) => r.id !== report.id);
-      list.unshift(report);
-      try {
-        localStorage.setItem(REPORTS_KEY, JSON.stringify(list.slice(0, 30)));
-      } catch (e) {
-        localStorage.setItem(REPORTS_KEY, JSON.stringify(list.slice(0, 5)));
-      }
-      return report;
+    /** Переносит старые разборы из браузера в аккаунт и удаляет их из браузера. */
+    async importLegacy() {
+      const list = this.legacy();
+      if (!list.length) return 0;
+      const pick = (r) => ({
+        nickname: r.nickname, question: r.question || null, filter: r.filter || {}, created: r.created,
+        error: r.error || null, advice: r.advice || null, report: r.report || null, model: r.model || null,
+        cached: !!r.cached, insights: r.insights || null, map_stats: r.map_stats || null, done: r.done || [],
+      });
+      const res = await api("/api/me/reports/import", { method: "POST", body: { reports: list.slice(0, 30).map(pick) } });
+      localStorage.removeItem(LEGACY_REPORTS_KEY);
+      return res.imported || 0;
     },
-    remove(id) { localStorage.setItem(REPORTS_KEY, JSON.stringify(this.all().filter((r) => r.id !== id))); },
   };
 
   function aiErrorText(e) {
@@ -585,25 +624,28 @@
   }
   App.aiErrorText = aiErrorText;
 
+  /** Отказ ассистента (вопрос не про CS2 или попытка обойти правила): это ответ, а не сбой. */
+  App.isRefusal = (e) => e && (e.code === "ai_off_topic" || e.code === "ai_rejected");
+
   /**
-   * Запрос к ИИ. Возвращает сохранённый отчёт. Если ИИ недоступен,
-   * отчёт всё равно создаётся: в нём выводы по правилам и текст ошибки.
+   * Запрос к ИИ. Нужен вход: разбор сохраняется в аккаунт, возвращается отчёт с id.
+   * Если ИИ недоступен, в аккаунт сохраняется разбор по правилам с текстом ошибки.
    */
   App.askAI = async function (nickname, question, f) {
-    const body = Object.assign(App.filterBody(f || {}), { question: question || null, language: App.lang });
-    const report = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      nickname,
-      question: question || "",
-      filter: f || {},
-      created: new Date().toISOString(),
-    };
+    await App.authReady;
+    if (!App.me) throw new ApiError(401, "auth_required", "Войдите в аккаунт");
+    const body = Object.assign(App.filterBody(f || {}), {
+      question: question || null, language: App.lang, ui_filter: f || {},
+    });
+    const report = { nickname, question: question || "", filter: f || {}, created: new Date().toISOString() };
     try {
       const data = await api(`/api/players/${encodeURIComponent(nickname)}/ai-advice`, { method: "POST", body });
       Object.assign(report, {
+        id: data.report_id, question: data.question ?? report.question,
         advice: data.advice, report: data.report, model: data.model, cached: data.cached,
         insights: data.insights, map_stats: data.map_stats,
       });
+      if (App.aiUsage) App.aiUsage.left_today = Math.max(0, (App.aiUsage.left_today || 1) - (data.cached ? 0 : 1));
     } catch (e) {
       if (e.code !== "ai_unavailable") throw e;
       report.error = aiErrorText(e);
@@ -611,8 +653,53 @@
         api(`/api/players/${encodeURIComponent(nickname)}/insights${App.filterQuery(f || {})}`),
         api(`/api/players/${encodeURIComponent(nickname)}/maps${App.filterQuery(f || {})}`).catch(() => []),
       ]);
+      const saved = await api("/api/me/reports", { method: "POST", body: {
+        nickname, question: report.question || null, filter: report.filter, error: report.error,
+        insights: report.insights, map_stats: report.map_stats,
+      } });
+      report.id = saved.id;
     }
-    return App.reports.save(report);
+    return report;
+  };
+
+  // ---------- сохранённые игроки ----------
+
+  App.savedPlayers = {
+    list() { return api("/api/me/players"); },
+    add(nick) { return api(`/api/me/players/${encodeURIComponent(nick)}`, { method: "PUT" }); },
+    remove(nick) { return api(`/api/me/players/${encodeURIComponent(nick)}`, { method: "DELETE" }); },
+  };
+
+  /** Кнопка-звёздочка «Сохранить игрока» в шапке игрока. */
+  App.bindSavePlayer = async function (root, nickname) {
+    const btn = root.querySelector("[data-save-player]");
+    if (!btn) return;
+    const user = await App.authReady;
+    let saved = false;
+    const paint = () => {
+      btn.classList.toggle("on", saved);
+      btn.innerHTML = `${I.star} ${saved ? "Сохранён" : "Сохранить"}`;
+      btn.title = saved ? "Убрать из сохранённых" : "Сохранить игрока в личный кабинет";
+    };
+    if (user) {
+      try {
+        const list = await App.savedPlayers.list();
+        saved = list.some((p) => p.nickname.toLowerCase() === nickname.toLowerCase());
+      } catch (e) { /* кнопка просто покажет «Сохранить» */ }
+    }
+    paint();
+    btn.hidden = false;
+    btn.addEventListener("click", async () => {
+      if (!App.me) { location.href = App.loginUrl(); return; }
+      btn.disabled = true;
+      try {
+        if (saved) await App.savedPlayers.remove(nickname); else await App.savedPlayers.add(nickname);
+        saved = !saved;
+        toast(saved ? "Игрок сохранён в личном кабинете" : "Игрок убран из сохранённых");
+      } catch (e) { toast(friendlyError(e), true); }
+      btn.disabled = false;
+      paint();
+    });
   };
 
   // ---------- окно ИИ-ассистента ----------
@@ -650,7 +737,7 @@
         <button data-q="">Полный разбор</button>
       </div>
       <form class="ai-input">
-        <textarea placeholder="Спросите про свою игру…" maxlength="500" rows="1"></textarea>
+        <textarea placeholder="Спросите про свою игру в CS2…" maxlength="500" rows="1"></textarea>
         <button class="btn btn-primary" type="submit" title="Отправить">${I.send}</button>
       </form>`;
 
@@ -674,12 +761,17 @@
         div.setAttribute("data-no-i18n", "");
         div.textContent = App.tExact ? App.tExact(item.text) : item.text;
       } else if (item.role === "bot") {
-        const r = App.reports.get(item.reportId);
+        const r = item.report;
         div.className = "msg bot" + (item.error || (r && r.error) ? " err" : "");
-        if (item.error) {
+        if (item.refusal) {
+          div.innerHTML = `<div class="md"><p>${esc(item.refusal)}</p></div>`;
+        } else if (item.login) {
+          div.innerHTML = `<div class="md"><p>Чтобы задать вопрос ИИ-тренеру, войдите в аккаунт: разборы сохраняются в личном кабинете и доступны только вам.</p></div>
+            <div class="actions"><a class="btn btn-sm btn-primary" href="${App.loginUrl()}">${I.user} Войти или зарегистрироваться</a></div>`;
+        } else if (item.error) {
           div.innerHTML = `<b>Не получилось.</b> ${esc(item.error)}`;
         } else if (!r) {
-          div.innerHTML = `<span class="muted">Отчёт удалён из браузера.</span>`;
+          div.innerHTML = `<span class="muted">Разбор недоступен.</span>`;
         } else if (r.error) {
           const ins = r.insights || {};
           const w = (ins.weaknesses || []).slice(0, 3).map((x) => `<li>${esc(x.label)}</li>`).join("");
@@ -708,7 +800,8 @@
       if (!chat.length) {
         body.innerHTML = `<div class="msg bot"><div class="md">
           <p>Привет! Я разберу статистику игрока и подскажу, над чем работать.</p>
-          <p>Учитываю текущие фильтры страницы: число матчей, период и карту. Задайте вопрос или нажмите «Полный разбор».</p></div></div>`;
+          <p>Учитываю текущие фильтры страницы: число матчей, период и карту. Задайте вопрос или нажмите «Полный разбор».</p>
+          <p class="muted" style="font-size:13px">Отвечаю только про CS2 и FACEIT: статистика, карты, матчи, тренировки.</p></div></div>`;
       }
       chat.forEach((c) => body.appendChild(bubble(c)));
       body.scrollTop = body.scrollHeight;
@@ -734,10 +827,18 @@
       body.appendChild(typing);
       body.scrollTop = body.scrollHeight;
       try {
-        const report = await App.askAI(nick, q, ctx.filter || {});
-        chat.push({ role: "bot", reportId: report.id });
+        const r = await App.askAI(nick, q, ctx.filter || {});
+        // в чате храним только то, что нужно для пузыря; полный разбор лежит в аккаунте
+        const ins = r.insights || {};
+        chat.push({ role: "bot", report: {
+          id: r.id, nickname: r.nickname, advice: r.advice, error: r.error,
+          insights: { strengths: (ins.strengths || []).slice(0, 2), weaknesses: (ins.weaknesses || []).slice(0, 3),
+            maps: ins.maps ? { note: ins.maps.note } : null },
+        } });
       } catch (e) {
-        chat.push({ role: "bot", error: friendlyError(e) });
+        if (e.code === "auth_required") chat.push({ role: "bot", login: true });
+        else if (App.isRefusal(e)) chat.push({ role: "bot", refusal: e.message });
+        else chat.push({ role: "bot", error: friendlyError(e) });
       }
       saveChat(chat);
       busy = false;
@@ -1043,6 +1144,7 @@
         <div class="elo-big"><div class="v">${fmt(p.current_elo, 0)}</div><div class="l">ELO</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm" data-sync>${I.refresh} Обновить</button>
+          <button class="btn btn-sm star-btn" data-save-player hidden>${I.star} Сохранить</button>
           <a class="btn btn-sm btn-ghost" href="${faceitUrl}" target="_blank" rel="noopener">${I.open} FACEIT</a>
         </div>
       </section>`;
@@ -1050,6 +1152,7 @@
 
   /** Кнопка «Обновить»: загружает новые матчи и перезагружает данные. */
   App.bindSync = function (root, nickname, after) {
+    App.bindSavePlayer(root, nickname);
     const btn = root.querySelector("[data-sync]");
     if (!btn) return;
     btn.addEventListener("click", async () => {

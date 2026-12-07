@@ -4,21 +4,29 @@
 Сайт: http://127.0.0.1:8000   Документация API: http://127.0.0.1:8000/docs
 """
 
+import logging
 import os
 import re
-from datetime import date
+from contextlib import asynccontextmanager
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import urlparse
 
+import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from services import accounts, security
 from services import stats_service as stats
 from services.ai_analysis import AIUnavailableError, get_ai_advice
+from services.ai_guard import GuardRejection, check_question
+from services.rate_limit import RateLimitExceeded, limiter
 from services.faceit_api import FaceitAPIError, FaceitRateLimitError
 from services.faceit_import import PlayerNotFoundError, sync_player
 from services.insights import build_insights
@@ -29,12 +37,53 @@ from services.training import load_catalog
 # Полная история: POST /api/players/{nickname}/sync?full=true
 AUTO_SYNC_MATCHES = int(os.getenv("AUTO_SYNC_MATCHES", "100"))
 
+# Пользователи и лимиты
+SESSION_COOKIE = "fa_session"
+SESSION_DAYS = int(os.getenv("SESSION_DAYS", "30"))
+AI_PER_MINUTE = int(os.getenv("AI_RATE_PER_MINUTE", "4"))
+AI_PER_DAY = int(os.getenv("AI_DAILY_LIMIT", "40"))
+MAX_REPORTS = 100
+MAX_SAVED_PLAYERS = 50
+MAX_BODY_BYTES = 2 * 1024 * 1024
+NICK_RE = re.compile(r"^[A-Za-z0-9_.-]{2,40}$")
+REPORT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+
+log = logging.getLogger("faceit")
+
+
+@asynccontextmanager
+async def _lifespan(app):
+    """При старте сервера создаёт таблицы аккаунтов, если их ещё нет (данные не трогает).
+    Полное обновление схемы: python create_db.py"""
+
+    if os.getenv("APPLY_SCHEMA_ON_START", "1") != "0":
+        try:
+            from services.database import get_connection
+            from services.schema import PRIVATE_TABLES, apply_schema
+
+            with get_connection() as connection:
+                missing = [t for t in PRIVATE_TABLES if connection.execute(
+                    "SELECT to_regclass(%s);", (f"public.{t}",)).fetchone()[0] is None]
+                # полная миграция (ALTER TABLE) только если таблиц аккаунтов ещё нет
+                if missing:
+                    log.warning("Создаю таблицы: %s", ", ".join(missing))
+                    apply_schema(connection)
+        except Exception as error:  # база может быть временно недоступна
+            log.warning("Схема БД не применена при старте: %s", error)
+    yield
+
+
 app = FastAPI(
     title="FACEIT Analytics API",
-    version="1.0.0",
+    version="1.1.0",
     description="Статистика CS2 игроков FACEIT: фильтры, сравнение, сильные и "
-                "слабые стороны, советы ИИ.",
+                "слабые стороны, советы ИИ, личные кабинеты.",
+    lifespan=_lifespan,
 )
+
+
+class AuthRequired(Exception):
+    pass
 
 
 def _json(data, status_code=200):
@@ -82,6 +131,105 @@ def _faceit_error(request: Request, exc: FaceitAPIError):
 @app.exception_handler(AIUnavailableError)
 def _ai_unavailable(request: Request, exc: AIUnavailableError):
     return _error(503, "ai_unavailable", str(exc))
+
+
+@app.exception_handler(AuthRequired)
+def _auth_required(request: Request, exc: AuthRequired):
+    return _error(401, "auth_required", "Войдите в аккаунт, чтобы пользоваться этой функцией")
+
+
+@app.exception_handler(GuardRejection)
+def _guard_rejection(request: Request, exc: GuardRejection):
+    return _error(400, exc.code, exc.message)
+
+
+@app.exception_handler(RateLimitExceeded)
+def _too_many(request: Request, exc: RateLimitExceeded):
+    response = _error(429, "rate_limited", exc.message)
+    response.headers["Retry-After"] = str(exc.retry_after)
+    return response
+
+
+@app.exception_handler(security.ValidationError)
+def _bad_input(request: Request, exc: security.ValidationError):
+    return _error(422, "validation", str(exc))
+
+
+@app.exception_handler(accounts.UsernameTakenError)
+def _username_taken(request: Request, exc: accounts.UsernameTakenError):
+    return _error(409, "username_taken", "Такой логин уже занят")
+
+
+@app.exception_handler(RequestValidationError)
+def _request_validation(request: Request, exc: RequestValidationError):
+    errors = exc.errors()
+    field = ".".join(str(x) for x in (errors[0].get("loc") or [])[1:]) if errors else ""
+    message = "Неверные параметры запроса" + (f": {field}" if field else "")
+    return _error(422, "validation", message)
+
+
+@app.exception_handler(psycopg.OperationalError)
+def _db_unavailable(request: Request, exc: psycopg.OperationalError):
+    log.error("База данных недоступна: %s", exc)
+    return _error(503, "db_unavailable", "База данных временно недоступна, попробуйте позже")
+
+
+@app.exception_handler(Exception)
+def _unexpected(request: Request, exc: Exception):
+    log.exception("Необработанная ошибка: %s %s", request.method, request.url.path)
+    return _error(500, "internal", "Внутренняя ошибка сервера. Попробуйте ещё раз")
+
+
+# ---------- пользователь из cookie ----------
+
+def _client_ip(request: Request):
+    return request.client.host if request.client else "unknown"
+
+
+def current_user(request: Request):
+    """Пользователь по cookie сессии или None. Результат кэшируется на время запроса."""
+
+    if hasattr(request.state, "user"):
+        return request.state.user
+    token = request.cookies.get(SESSION_COOKIE)
+    user = None
+    if token and len(token) <= 100:
+        user = accounts.get_session_user(security.token_hash(token))
+    request.state.user = user
+    return user
+
+
+def require_user(request: Request):
+    user = current_user(request)
+    if not user:
+        raise AuthRequired()
+    return user
+
+
+def _public_user(user):
+    return {k: user.get(k) for k in ("id", "username", "faceit_nickname", "created_at")}
+
+
+def _secure_cookie(request: Request):
+    return os.getenv("COOKIE_SECURE") == "1" or request.url.scheme == "https"
+
+
+def _start_session(request: Request, response: JSONResponse, user):
+    token = security.new_token()
+    accounts.create_session(user["id"], security.token_hash(token), SESSION_DAYS,
+                            request.headers.get("user-agent"))
+    response.set_cookie(
+        SESSION_COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True,
+        samesite="lax", secure=_secure_cookie(request), path="/",
+    )
+    return response
+
+
+def _check_nickname(nickname):
+    nickname = (nickname or "").strip()
+    if not NICK_RE.match(nickname):
+        raise security.ValidationError("Ник FACEIT: от 2 до 40 символов, латиница, цифры, _ . -")
+    return nickname
 
 
 # ---------- параметры фильтра ----------
@@ -153,11 +301,13 @@ def player_profile(nickname: str):
 @app.post("/api/players/{nickname}/sync")
 def player_sync(
     nickname: str,
+    request: Request,
     full: bool = Query(False, description="Загрузить всю историю, а не последние матчи"),
     force: bool = Query(False, description="Игнорировать паузу между синхронизациями"),
 ):
     """Загрузить новые матчи игрока с FACEIT."""
 
+    limiter.hit(f"sync:{_client_ip(request)}", 6, 60, "Слишком частое обновление. Подождите минуту")
     result = sync_player(
         nickname,
         max_matches=None if full else AUTO_SYNC_MATCHES,
@@ -235,8 +385,23 @@ class AdviceRequest(BaseModel):
     question: str | None = Field(None, max_length=500, description="Вопрос к ИИ, необязательно")
     use_cache: bool = True
     language: Literal["ru", "en"] = "ru"
+    ui_filter: dict[str, Any] | None = Field(None, description="Фильтр в виде сайта, сохраняется в разборе")
 
     model_config = {"populate_by_name": True}
+
+    @field_validator("ui_filter")
+    @classmethod
+    def _small_filter(cls, value):
+        return _clean_ui_filter(value)
+
+
+UI_FILTER_KEYS = ("last_n", "days", "from", "to", "map")
+
+
+def _clean_ui_filter(value):
+    if not isinstance(value, dict):
+        return {}
+    return {k: str(value[k])[:20] for k in UI_FILTER_KEYS if value.get(k) not in (None, "")}
 
 
 def _ai_context(nickname, map_name=None):
@@ -250,19 +415,309 @@ def _ai_context(nickname, map_name=None):
     }
 
 
-@app.post("/api/players/{nickname}/ai-advice")
-def ai_advice(nickname: str, body: AdviceRequest | None = None):
-    """Развёрнутые советы ИИ по скиллу и картам на основе статистики и правил."""
+def _ai_limits(request: Request, user):
+    """Лимиты ИИ: в минуту на пользователя и IP, в сутки на пользователя (по базе)."""
 
+    limiter.hit(f"ai:user:{user['id']}", AI_PER_MINUTE, 60,
+                "Слишком много вопросов подряд. Подождите минуту")
+    limiter.hit(f"ai:ip:{_client_ip(request)}", AI_PER_MINUTE * 3, 60,
+                "Слишком много вопросов с этого адреса. Подождите минуту")
+    if accounts.count_ai_requests(user["id"]) >= AI_PER_DAY:
+        raise RateLimitExceeded(3600, f"Дневной лимит ИИ-разборов ({AI_PER_DAY}) исчерпан. "
+                                      "Попробуйте завтра или откройте сохранённые разборы")
+
+
+@app.post("/api/players/{nickname}/ai-advice")
+def ai_advice(nickname: str, request: Request, body: AdviceRequest | None = None):
+    """Развёрнутые советы ИИ по скиллу и картам. Нужен вход: разбор сохраняется в личную историю.
+
+    Вопрос проверяется: посторонние темы и попытки prompt injection вежливо отклоняются.
+    """
+
+    user = require_user(request)
     body = body or AdviceRequest()
+    _ai_limits(request, user)
+    try:
+        question = check_question(body.question, body.language)
+    except GuardRejection:
+        accounts.log_ai_request(user["id"], "blocked")
+        raise
+
     ensure_player(nickname)
     flt = stats.StatsFilter(nickname, body.date_from, body.date_to, body.last_n, body.map)
     player_stats_data = stats.get_stats(flt)
     maps = stats.get_map_stats(flt)
     insights = build_insights(player_stats_data, _benchmarks_for(nickname), maps)
-    advice = get_ai_advice(player_stats_data, insights, maps, body.question, body.use_cache,
-                           body.language, context=_ai_context(nickname, body.map))
-    return _json({"filter": flt.describe(), "insights": insights, "map_stats": maps, **advice})
+    try:
+        advice = get_ai_advice(player_stats_data, insights, maps, question, body.use_cache,
+                               body.language, context=_ai_context(nickname, body.map),
+                               user_id=user["id"])
+    except GuardRejection:
+        accounts.log_ai_request(user["id"], "refused")
+        raise
+    accounts.log_ai_request(user["id"], "cache" if advice.get("cached") else "ai")
+
+    result = {"filter": flt.describe(), "insights": insights, "map_stats": maps, **advice}
+    report_id = security.new_report_id()
+    accounts.save_report(user["id"], report_id, nickname, question or "", {
+        "nickname": nickname, "question": question or "", "filter": body.ui_filter or {},
+        **{k: result.get(k) for k in ("advice", "report", "model", "cached", "insights", "map_stats")},
+    }, keep=MAX_REPORTS)
+    return _json({**result, "report_id": report_id, "question": question or ""})
+
+
+# ---------- регистрация и вход ----------
+
+class Credentials(BaseModel):
+    username: str = Field(..., max_length=64)
+    password: str = Field(..., max_length=256)
+
+
+@app.post("/api/auth/register")
+def register(body: Credentials, request: Request):
+    limiter.hit(f"register:{_client_ip(request)}", 5, 3600,
+                "Слишком много регистраций с этого адреса. Попробуйте через час")
+    username = security.validate_username(body.username)
+    password = security.validate_password(body.password, username)
+    user = accounts.create_user(username, security.hash_password(password))
+    accounts.touch_login(user["id"])
+    return _start_session(request, _json({"user": _public_user(user)}, 201), user)
+
+
+@app.post("/api/auth/login")
+def login(body: Credentials, request: Request):
+    username = body.username.strip()
+    limiter.hit(f"login:ip:{_client_ip(request)}", 20, 900,
+                "Слишком много попыток входа. Подождите 15 минут")
+    limiter.hit(f"login:user:{username.lower()}", 10, 900,
+                "Слишком много попыток входа в этот аккаунт. Подождите 15 минут")
+    user = accounts.get_user_with_hash(username) if security.USERNAME_RE.match(username) else None
+    ok = security.verify_password(body.password, user["password_hash"] if user else security.DUMMY_HASH)
+    if not user or not ok:
+        return _error(401, "bad_credentials", "Неверный логин или пароль")
+    limiter.reset(f"login:user:{username.lower()}")
+    accounts.touch_login(user["id"])
+    user.pop("password_hash", None)
+    return _start_session(request, _json({"user": _public_user(user)}), user)
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and len(token) <= 100:
+        accounts.delete_session(security.token_hash(token))
+    response = _json({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.get("/api/auth/me")
+def me(request: Request):
+    """Текущий пользователь (или null) и остаток дневного лимита ИИ."""
+
+    user = current_user(request)
+    if not user:
+        return _json({"user": None})
+    used = accounts.count_ai_requests(user["id"])
+    return _json({"user": _public_user(user),
+                  "ai": {"used_today": used, "daily_limit": AI_PER_DAY,
+                         "left_today": max(0, AI_PER_DAY - used)}})
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(..., max_length=256)
+    new_password: str = Field(..., max_length=256)
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordChange, request: Request):
+    """Смена пароля. Все другие сессии пользователя завершаются."""
+
+    user = require_user(request)
+    limiter.hit(f"password:{user['id']}", 5, 900, "Слишком много попыток. Подождите 15 минут")
+    if not security.verify_password(body.current_password, accounts.get_password_hash(user["id"]) or ""):
+        return _error(403, "bad_credentials", "Текущий пароль указан неверно")
+    password = security.validate_password(body.new_password, user["username"])
+    accounts.update_password(user["id"], security.hash_password(password))
+    keep = security.token_hash(request.cookies.get(SESSION_COOKIE, ""))
+    accounts.delete_user_sessions(user["id"], keep_token_hash=keep)
+    return _json({"ok": True})
+
+
+@app.post("/api/auth/logout-all")
+def logout_all(request: Request):
+    """Выйти на всех устройствах, кроме текущего."""
+
+    user = require_user(request)
+    keep = security.token_hash(request.cookies.get(SESSION_COOKIE, ""))
+    accounts.delete_user_sessions(user["id"], keep_token_hash=keep)
+    return _json({"ok": True})
+
+
+# ---------- личный кабинет ----------
+
+class ProfileUpdate(BaseModel):
+    faceit_nickname: str | None = Field(None, max_length=40)
+
+
+@app.get("/api/me")
+def my_account(request: Request):
+    user = require_user(request)
+    used = accounts.count_ai_requests(user["id"])
+    return _json({
+        "user": _public_user(user),
+        "saved_players": accounts.list_saved_players(user["id"]),
+        "reports": len(accounts.list_reports(user["id"], MAX_REPORTS)),
+        "sessions": accounts.count_sessions(user["id"]),
+        "ai": {"used_today": used, "daily_limit": AI_PER_DAY, "left_today": max(0, AI_PER_DAY - used)},
+    })
+
+
+@app.patch("/api/me")
+def update_my_account(body: ProfileUpdate, request: Request):
+    user = require_user(request)
+    nick = _check_nickname(body.faceit_nickname) if body.faceit_nickname else None
+    return _json({"user": _public_user(accounts.update_profile(user["id"], nick))})
+
+
+class AccountDelete(BaseModel):
+    password: str = Field(..., max_length=256)
+
+
+@app.post("/api/me/delete")
+def delete_my_account(body: AccountDelete, request: Request):
+    """Удаление аккаунта вместе с разборами и сохранёнными игроками (нужен пароль)."""
+
+    user = require_user(request)
+    limiter.hit(f"password:{user['id']}", 5, 900, "Слишком много попыток. Подождите 15 минут")
+    if not security.verify_password(body.password, accounts.get_password_hash(user["id"]) or ""):
+        return _error(403, "bad_credentials", "Пароль указан неверно")
+    accounts.delete_user(user["id"])
+    response = _json({"ok": True})
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return response
+
+
+@app.get("/api/me/players")
+def my_players(request: Request):
+    user = require_user(request)
+    return _json(accounts.list_saved_players(user["id"]))
+
+
+@app.put("/api/me/players/{nickname}")
+def save_my_player(nickname: str, request: Request):
+    user = require_user(request)
+    nickname = _check_nickname(nickname)
+    if accounts.count_saved_players(user["id"]) >= MAX_SAVED_PLAYERS:
+        return _error(409, "too_many", f"Можно сохранить до {MAX_SAVED_PLAYERS} игроков")
+    accounts.save_player(user["id"], nickname)
+    return _json({"ok": True, "nickname": nickname})
+
+
+@app.delete("/api/me/players/{nickname}")
+def remove_my_player(nickname: str, request: Request):
+    user = require_user(request)
+    accounts.remove_saved_player(user["id"], nickname)
+    return _json({"ok": True})
+
+
+class ReportIn(BaseModel):
+    """Разбор, созданный в браузере: выводы по правилам, когда ИИ недоступен,
+    или старые разборы из localStorage при переносе в аккаунт."""
+
+    nickname: str = Field(..., max_length=40)
+    question: str | None = Field(None, max_length=500)
+    filter: dict[str, Any] | None = None
+    created: datetime | None = None
+    error: str | None = Field(None, max_length=500)
+    advice: str | None = Field(None, max_length=20000)
+    report: dict[str, Any] | None = None
+    model: str | None = Field(None, max_length=60)
+    cached: bool | None = None
+    insights: dict[str, Any] | None = None
+    map_stats: list[Any] | None = Field(None, max_length=40)
+    done: list[int] | None = Field(None, max_length=10)
+
+
+def _store_report(user, item: ReportIn, keep=None):
+    nickname = _check_nickname(item.nickname)
+    report_id = security.new_report_id()
+    data = item.model_dump(exclude={"created"}, exclude_none=True)
+    data["nickname"] = nickname
+    data["filter"] = _clean_ui_filter(item.filter)
+    accounts.save_report(user["id"], report_id, nickname, item.question or "", data, item.created, keep=keep)
+    return report_id
+
+
+@app.get("/api/me/reports")
+def my_reports(request: Request):
+    user = require_user(request)
+    return _json(accounts.list_reports(user["id"], MAX_REPORTS))
+
+
+@app.post("/api/me/reports")
+def create_my_report(body: ReportIn, request: Request):
+    user = require_user(request)
+    limiter.hit(f"reports:{user['id']}", 30, 60)
+    report_id = _store_report(user, body, keep=MAX_REPORTS)
+    return _json({"id": report_id}, 201)
+
+
+class ReportImport(BaseModel):
+    reports: list[ReportIn] = Field(..., max_length=30)
+
+
+@app.post("/api/me/reports/import")
+def import_my_reports(body: ReportImport, request: Request):
+    """Перенос разборов, сохранённых раньше в браузере, в аккаунт."""
+
+    user = require_user(request)
+    limiter.hit(f"import:{user['id']}", 5, 3600)
+    imported = 0
+    for item in body.reports:
+        try:
+            _store_report(user, item)
+            imported += 1
+        except security.ValidationError:
+            continue
+    accounts.trim_reports(user["id"], MAX_REPORTS)
+    return _json({"imported": imported})
+
+
+def _report_id(report_id):
+    if not REPORT_ID_RE.match(report_id):
+        raise HTTPException(404, "Разбор не найден")
+    return report_id
+
+
+@app.get("/api/me/reports/{report_id}")
+def my_report(report_id: str, request: Request):
+    user = require_user(request)
+    report = accounts.get_report(user["id"], _report_id(report_id))
+    if not report:
+        return _error(404, "report_not_found", "Разбор не найден")
+    return _json(report)
+
+
+class ReportPatch(BaseModel):
+    done: list[int] = Field(..., max_length=10)
+
+
+@app.patch("/api/me/reports/{report_id}")
+def update_my_report(report_id: str, body: ReportPatch, request: Request):
+    user = require_user(request)
+    done = sorted({i for i in body.done if 0 <= i < 10})
+    if not accounts.set_report_done(user["id"], _report_id(report_id), done):
+        return _error(404, "report_not_found", "Разбор не найден")
+    return _json({"ok": True, "done": done})
+
+
+@app.delete("/api/me/reports/{report_id}")
+def delete_my_report(report_id: str, request: Request):
+    user = require_user(request)
+    if not accounts.delete_report(user["id"], _report_id(report_id)):
+        return _error(404, "report_not_found", "Разбор не найден")
+    return _json({"ok": True})
 
 
 @app.get("/api/matches/{match_id}")
@@ -311,13 +766,35 @@ def _page(name):
     return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
 @app.middleware("http")
-async def _static_revalidate(request: Request, call_next):
-    """Статику браузер каждый раз проверяет (ETag), а не держит старую копию."""
+async def _guard_and_headers(request: Request, call_next):
+    """Защита запросов и заголовки ответа.
+
+    - запросы, меняющие данные, принимаются только со своего сайта (проверка Origin);
+    - слишком большие тела запросов отклоняются;
+    - статику браузер каждый раз проверяет (ETag), а не держит старую копию.
+    """
+
+    path = request.url.path
+    if path.startswith("/api/") and request.method in UNSAFE_METHODS:
+        origin = request.headers.get("origin")
+        if origin and urlparse(origin).netloc != request.headers.get("host"):
+            return _error(403, "bad_origin", "Запрос с чужого сайта отклонён")
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
+            return _error(413, "too_large", "Слишком большой запрос")
 
     response = await call_next(request)
-    if request.url.path.startswith("/static/"):
+    if path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
+    if path.startswith("/api/me") or path.startswith("/api/auth"):
+        response.headers["Cache-Control"] = "no-store"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     return response
 
 
@@ -364,3 +841,13 @@ def page_nades():
 @app.get("/ai", include_in_schema=False)
 def page_ai():
     return _page("ai")
+
+
+@app.get("/login", include_in_schema=False)
+def page_login():
+    return _page("login")
+
+
+@app.get("/account", include_in_schema=False)
+def page_account():
+    return _page("account")

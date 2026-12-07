@@ -143,7 +143,7 @@ def test_prompt_context_and_relevance():
     assert "полный разбор" in full
 
     asked = build_prompt(stats, ins, [], question="Как на Nuke?", context=context)
-    assert "Вопрос игрока: Как на Nuke?" in asked
+    assert "<question>\nКак на Nuke?\n</question>" in asked
     assert "только то, что относится к вопросу" in asked
 
 
