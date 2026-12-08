@@ -52,6 +52,11 @@ MAX_BODY_BYTES = 2 * 1024 * 1024
 # TRUSTED_PROXY_HOPS=1: брать IP клиента из X-Forwarded-For, последний адрес добавил наш прокси.
 # 0 (по умолчанию, локально): заголовок не читаем, его может подделать кто угодно.
 TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS") or "0")
+# За прокси (TRUSTED_PROXY_HOPS > 0) сначала смотрим заголовок, в который IP клиента пишет
+# сам хостинг: на Render это Cloudflare (cf-connecting-ip), клиент его не подделает.
+# X-Forwarded-For на Render ненадёжен: прокси оставляет присланное клиентом и дописывает
+# свой адрес, поэтому последний адрес там это внутренний прокси, общий для многих людей.
+CLIENT_IP_HEADER = (os.getenv("CLIENT_IP_HEADER") or "cf-connecting-ip").strip().lower()
 
 # Защита FACEIT API: загрузка нового игрока стоит 100+ запросов к FACEIT,
 # полная история — тысячи.
@@ -200,6 +205,10 @@ def _client_ip(request: Request):
     """IP клиента. За прокси хостинга (TRUSTED_PROXY_HOPS > 0) берётся из X-Forwarded-For:
     адреса справа добавили наши прокси, левее может быть подделка клиента."""
 
+    if TRUSTED_PROXY_HOPS > 0 and CLIENT_IP_HEADER:
+        value = request.headers.get(CLIENT_IP_HEADER, "").strip()
+        if value:
+            return value[:64]
     if TRUSTED_PROXY_HOPS > 0:
         chain = [ip.strip() for ip in request.headers.get("x-forwarded-for", "").split(",") if ip.strip()]
         if len(chain) >= TRUSTED_PROXY_HOPS:
@@ -1106,7 +1115,8 @@ async def _guard_and_headers(request: Request, call_next):
     path = request.url.path
     if path.startswith("/api/") and request.method in UNSAFE_METHODS:
         origin = request.headers.get("origin")
-        if origin and urlparse(origin).netloc != request.headers.get("host"):
+        cross_site = request.headers.get("sec-fetch-site") == "cross-site"
+        if (origin and urlparse(origin).netloc != request.headers.get("host")) or (not origin and cross_site):
             return _error(403, "bad_origin", "Запрос с чужого сайта отклонён")
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
@@ -1118,6 +1128,16 @@ async def _guard_and_headers(request: Request, call_next):
     return _with_headers(path, await call_next(request))
 
 
+# Скрипты только свои (без inline), картинки с CDN FACEIT/Steam/GitHub, шрифты Google.
+CSP = ("default-src 'self'; script-src 'self'; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; "
+       "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+       "frame-ancestors 'none'")
+# Swagger (/docs) грузит скрипты с CDN и inline-скрипт, ему строгая CSP не подходит.
+CSP_SKIP = ("/docs", "/redoc")
+
+
 def _with_headers(path, response):
     if path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
@@ -1126,6 +1146,12 @@ def _with_headers(path, response):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "same-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if not path.startswith(CSP_SKIP):
+        response.headers.setdefault("Content-Security-Policy", CSP)
+    if os.getenv("COOKIE_SECURE") == "1":  # сайт только по HTTPS: браузер запомнит это на год
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
     return response
 
 

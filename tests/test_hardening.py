@@ -15,8 +15,10 @@ from tests.test_api import PROFILE, anon_client, client, signup  # noqa: F401 (�
 
 # ---------- IP клиента ----------
 
-def _request(xff=None, host="10.0.0.1"):
+def _request(xff=None, host="10.0.0.1", cf=None):
     headers = {"x-forwarded-for": xff} if xff else {}
+    if cf:
+        headers["cf-connecting-ip"] = cf
     return SimpleNamespace(headers=headers, client=SimpleNamespace(host=host))
 
 
@@ -31,6 +33,39 @@ def test_client_ip_behind_proxy_takes_address_added_by_proxy(monkeypatch):
     assert api._client_ip(_request("6.6.6.6, 1.2.3.4")) == "1.2.3.4"
     assert api._client_ip(_request("1.2.3.4")) == "1.2.3.4"
     assert api._client_ip(_request(None)) == "10.0.0.1"
+
+
+def test_client_ip_prefers_hosting_header_behind_proxy(monkeypatch):
+    monkeypatch.setattr(api, "TRUSTED_PROXY_HOPS", 1)
+    # Render: X-Forwarded-For кончается адресом внутреннего прокси, настоящий IP в cf-connecting-ip
+    assert api._client_ip(_request("6.6.6.6, 1.2.3.4, 10.1.1.1", cf="1.2.3.4")) == "1.2.3.4"
+    monkeypatch.setattr(api, "TRUSTED_PROXY_HOPS", 0)
+    # без прокси заголовок может подделать кто угодно, он игнорируется
+    assert api._client_ip(_request(None, cf="1.2.3.4")) == "10.0.0.1"
+
+
+def test_security_headers(anon_client, monkeypatch):
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    response = anon_client.get("/login")
+    csp = response.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert "max-age" in response.headers["strict-transport-security"]
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_cross_site_post_without_origin_is_rejected(client):
+    response = client.post("/api/auth/logout-all", headers={"Sec-Fetch-Site": "cross-site"})
+    assert response.status_code == 403
+    assert client.post("/api/auth/logout-all", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+
+
+def test_match_id_is_validated_before_faceit_call(client, monkeypatch):
+    from services import match_details
+    called = []
+    monkeypatch.setattr(match_details, "get_match_stats", lambda *a, **k: called.append(a))
+    assert client.get("/api/matches/..").status_code == 404
+    assert client.get("/api/matches/a%20b").status_code == 404
+    assert not called
 
 
 def test_register_limit_is_per_real_ip_behind_proxy(anon_client, monkeypatch):

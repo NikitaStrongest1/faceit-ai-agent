@@ -16,6 +16,8 @@ services:
         value: 3.13.5
       - key: TRUSTED_PROXY_HOPS
         value: "1"
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
       - key: COOKIE_SECURE
         value: "1"
       - key: FACEIT_API_KEY

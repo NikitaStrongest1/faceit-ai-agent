@@ -52,8 +52,7 @@
       <div class="team-grid">
         ${TEAM.map((m) => `
           <a class="team-card" href="https://github.com/${m.login}" target="_blank" rel="noopener">
-            <img src="https://github.com/${m.login}.png?size=112" alt="${m.login}" loading="lazy"
-              onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'avatar',textContent:'${m.login.slice(0, 2)}'}))">
+            <img src="https://github.com/${m.login}.png?size=112" alt="${m.login}" loading="lazy" data-fallback="${m.login.slice(0, 2)}">
             <div class="who">
               <div class="gh-name">${m.login}</div>
               <div class="gh-role">${m.role}</div>
@@ -65,6 +64,10 @@
 
     <footer class="foot">Данные: FACEIT Data API. Сайт не связан с FACEIT.</footer>
   `;
+
+  root.querySelectorAll("img[data-fallback]").forEach((img) =>
+    img.addEventListener("error", () =>
+      img.replaceWith(Object.assign(document.createElement("div"), { className: "avatar", textContent: img.dataset.fallback }))));
 
   function feature(icon, title, text, sub) {
     let href = "#";

@@ -5,12 +5,15 @@
 статистика завершённого матча не меняется.
 """
 
+import re
 from collections import OrderedDict
 
 from services.faceit_api import get_match_stats
 from services.faceit_import import PLAYER_STAT_FIELDS, get_stat, to_int
 
 CACHE_SIZE = 200
+# id матча FACEIT вида 1-<uuid>: другое в адрес запроса к FACEIT не попадает
+MATCH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _cache = OrderedDict()
 
 
@@ -74,6 +77,8 @@ def parse_scoreboard(match_stats):
 
 
 def get_scoreboard(match_id):
+    if not isinstance(match_id, str) or not MATCH_ID_RE.match(match_id):
+        raise MatchNotFoundError(match_id)
     if match_id in _cache:
         _cache.move_to_end(match_id)
         return _cache[match_id]

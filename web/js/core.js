@@ -1228,13 +1228,14 @@
   }
 
   function trainCard(item, category) {
-    const external = item.url && /^https?:/.test(item.url);
+    const safe = item.url && /^(https?:\/\/|\/(?!\/))/.test(item.url);
+    const external = safe && /^https?:/.test(item.url);
     const body = `${trainCover(item, category)}
       <div class="train-body">
         <p data-no-i18n>${esc(App.tr(item.description))}</p>
         ${item.url ? `<span class="go">${external ? "Открыть" : "Перейти"} ${I.open}</span>` : '<span class="tag norm">ссылка скоро</span>'}
       </div>`;
-    return item.url
+    return safe
       ? `<a class="train-card" href="${esc(item.url)}"${external ? ' target="_blank" rel="noopener"' : ""}>${body}</a>`
       : `<div class="train-card soon">${body}</div>`;
   }

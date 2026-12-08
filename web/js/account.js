@@ -142,7 +142,8 @@
     } catch (err) {
       if (err.code === "auth_required") { location.replace(App.loginUrl()); return; }
       root.innerHTML = `<div class="state"><h3>Не удалось загрузить</h3><p>${esc(App.friendlyError(err))}</p>
-        <button class="btn btn-primary" onclick="location.reload()">Повторить</button></div>`;
+        <button class="btn btn-primary" data-reload>Повторить</button></div>`;
+      root.querySelector("[data-reload]").addEventListener("click", () => location.reload());
     }
   }
 
