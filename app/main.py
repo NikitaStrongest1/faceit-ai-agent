@@ -326,7 +326,13 @@ def _benchmarks_for(nickname):
 # ---------- эндпоинты ----------
 
 @app.get("/api/health")
-def health():
+def health(db: bool = False):
+    """Проверка живости. С ?db=1 делает лёгкий запрос к базе (пинг не даёт Supabase уснуть)."""
+
+    if db:
+        from services.database import get_connection
+        with get_connection() as connection:
+            connection.execute("SELECT 1").fetchone()
     return {"status": "ok"}
 
 
